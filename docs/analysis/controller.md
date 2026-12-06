@@ -94,9 +94,24 @@ transactional, and an assigned machine cannot be deleted until it is unassigned.
 Credentials are not accepted as fields; descriptions and other text must not
 contain secrets. The version is not checked against software releases, and links
 do not establish or validate network connectivity. Machine IDs are local to the
-controller, so this is not yet a portable configuration format: import/export,
-machine-role remapping, compatibility checks, topology visualization,
-provisioning and execution are not implemented.
+controller; this local representation must not be shared across controllers.
+The portable API and UI export a separate JSON or YAML representation that
+replaces machine IDs with role names. Import validates the document, then
+requires an explicit mapping of every role to a distinct registered machine.
+Components sharing a role remain colocated. Compatibility checks, topology
+visualization, provisioning and execution are not implemented.
+
+Portable exports are `GET /api/environments/{id}/portable` (JSON) and
+`GET /api/environments/{id}/portable.yaml` (YAML). Submit either format to
+`POST /api/environments/portable/validate` to obtain normalized JSON, then
+submit `{"document": <normalized JSON>, "machines": {"machine-1": "<UUID>"}}`
+to `POST /api/environments/portable/import`, supplying every role and no extras.
+Validation and import are authenticated and CSRF-protected; inputs are limited
+to 1 MiB. Version 1 covers only the basic component assignments and directed
+links described above, not settings, credentials, provisioning or execution.
+All descriptions and identifiers are exported verbatim: never put credentials
+or other secrets in these fields. Version validation and machine compatibility
+are not performed; a known catalogue type does not imply it can be deployed.
 
 The UI and API are a foundation, not a working benchmark orchestration platform.
 The controller cannot execute plans or verify that named groups exist.

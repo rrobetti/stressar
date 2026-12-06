@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -123,5 +124,84 @@ class EnvironmentControllerTest {
         mvc.perform(post("/api/environments").with(httpBasic("admin", "test-password-123"))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void exportsPortableJsonAndYamlAndImportsWithExplicitRemapping() throws Exception {
+        UUID source = machine();
+        UUID destination = machine();
+        String id = create(document(source));
+        String exported = mvc.perform(get("/api/environments/" + id + "/portable")
+                        .with(httpBasic("admin", "test-password-123")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.machineRoles[0]").value("machine-1"))
+                .andExpect(jsonPath("$.components[0].machineRole").value("machine-1"))
+                .andExpect(jsonPath("$.components[1].machineRole").value("machine-1"))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(exported.contains(source.toString()));
+        assertFalse(exported.contains("machineId"));
+        String yaml = mvc.perform(get("/api/environments/" + id + "/portable.yaml")
+                        .with(httpBasic("admin", "test-password-123")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(yaml.contains(source.toString()));
+        String validated = mvc.perform(post("/api/environments/portable/validate")
+                        .with(httpBasic("admin", "test-password-123")).with(csrf())
+                        .contentType("application/yaml").content(yaml))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.links[0].to").value("db"))
+                .andReturn().getResponse().getContentAsString();
+        String importBody = "{\"document\":" + validated + ",\"machines\":{\"machine-1\":\"" + destination + "\"}}";
+        String imported = mvc.perform(post("/api/environments/portable/import")
+                        .with(httpBasic("admin", "test-password-123")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(importBody))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String newId = json.readTree(imported).get("id").asText();
+        mvc.perform(get("/api/environments/" + newId).with(httpBasic("admin", "test-password-123")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.components[0].machineId").value(destination.toString()))
+                .andExpect(jsonPath("$.components[1].machineId").value(destination.toString()));
+        Integer before = db.queryForObject("SELECT COUNT(*) FROM environments", Integer.class);
+        mvc.perform(post("/api/environments/portable/import")
+                        .with(httpBasic("admin", "test-password-123")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(importBody.replace(destination.toString(), UUID.randomUUID().toString())))
+                .andExpect(status().isConflict());
+        assertEquals(before, db.queryForObject("SELECT COUNT(*) FROM environments", Integer.class));
+    }
+
+    @Test
+    void rejectsUnsafePortableDataAndIncompleteMappings() throws Exception {
+        UUID first = machine();
+        UUID second = machine();
+        String source = document(first).replaceFirst("\"id\":\"load\",\"type\":\"stressar\",\"machineId\":\"" + first,
+                "\"id\":\"load\",\"type\":\"stressar\",\"machineId\":\"" + second);
+        String id = create(source);
+        String portable = mvc.perform(get("/api/environments/" + id + "/portable")
+                        .with(httpBasic("admin", "test-password-123")))
+                .andExpect(jsonPath("$.machineRoles[1]").value("machine-2"))
+                .andReturn().getResponse().getContentAsString();
+        for (String invalid : new String[] {
+                portable.replace("\"machineRoles\":[\"machine-1\",\"machine-2\"]",
+                        "\"machineRoles\":[\"machine-1\",\"machine-1\"]"),
+                portable.replace("\"machineRole\":\"machine-1\"", "\"machineRole\":\"other\""),
+                portable.replace("\"name\":\"test\"", "\"password\":\"secret\",\"name\":\"test\""),
+                portable.replace("\"schemaVersion\":1", "\"schemaVersion\":1,\"schemaVersion\":1"),
+                "schemaVersion: 1\nname: &alias [x]\ncomponents: *alias\n"
+        }) {
+            mvc.perform(post("/api/environments/portable/validate")
+                            .with(httpBasic("admin", "test-password-123")).with(csrf())
+                            .contentType("application/yaml").content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
+        String mapping = "{\"document\":" + portable + ",\"machines\":{\"machine-1\":\"" + first + "\"}}";
+        mvc.perform(post("/api/environments/portable/import")
+                        .with(httpBasic("admin", "test-password-123")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(mapping))
+                .andExpect(status().isBadRequest());
+        mapping = "{\"document\":" + portable + ",\"machines\":{\"machine-1\":\"" + first
+                + "\",\"machine-2\":\"" + first + "\"}}";
+        mvc.perform(post("/api/environments/portable/import")
+                        .with(httpBasic("admin", "test-password-123")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(mapping))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/environments/portable/validate").with(httpBasic("admin", "test-password-123"))
+                        .with(csrf()).content("x".repeat(1_048_577)))
+                .andExpect(status().isPayloadTooLarge());
     }
 }

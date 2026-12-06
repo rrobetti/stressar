@@ -97,7 +97,12 @@ class EnvironmentController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @Transactional
     ResponseEntity<Summary> create(HttpServletRequest request) throws IOException {
-        Definition definition = parseAndValidate(request);
+        return createDefinition(parseAndValidate(request));
+    }
+
+    @Transactional
+    ResponseEntity<Summary> createDefinition(Definition definition) throws JsonProcessingException {
+        validateDefinition(definition);
         UUID id = UUID.randomUUID();
         try {
             db.update("INSERT INTO environments (id, name, component_count, document) VALUES (?, ?, ?, ?)",
@@ -143,6 +148,11 @@ class EnvironmentController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid environment JSON or unsupported field", e);
         }
         if (value == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Environment must be an object");
+        validateDefinition(value);
+        return value;
+    }
+
+    void validateDefinition(Definition value) {
         var violations = validator.validate(value);
         if (!violations.isEmpty()) {
             String message = violations.stream().map(v -> v.getPropertyPath() + ": " + v.getMessage())
@@ -161,7 +171,6 @@ class EnvironmentController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or duplicate component link");
             }
         }
-        return value;
     }
 
     private void insertMachines(UUID id, Definition value) {
