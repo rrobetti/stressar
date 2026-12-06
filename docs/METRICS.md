@@ -107,15 +107,15 @@ There are **two** `MetricsCollector` instances running in parallel inside each b
 | Collector | Purpose | Reset cadence |
 |-----------|---------|---------------|
 | `metrics` (cumulative) | Tracks totals from warmup-reset onwards; used for `summary.json`. | After warmup phase. |
-| `intervalMetrics` (interval) | Tracks per-sampling-window values; used for `timeseries.csv` percentiles. | Atomically with each interval snapshot. |
+| `intervalMetrics` (interval) | Tracks per-sampling-window values; used for `timeseries.csv` counters and percentiles. | Atomically with each interval snapshot. |
 
 Per-interval percentiles describe completions recorded in that sampling window,
 not the cumulative run. Sampling windows need not be exactly one second. The
 final `hdr.hlog` is exported from the same captured histogram as `summary.json`.
-Collector snapshots synchronize with recording and reset, but the two collectors
-are sampled separately, so a row's counters and percentiles can straddle slightly
-different boundaries. Snapshot copying pauses metric recording briefly and its
-overhead has not been quantified.
+Each row's counters and percentiles come from one interval snapshot; the
+cumulative collector is updated separately, so a row and the final cumulative
+snapshot need not align exactly. Snapshot copying pauses metric recording briefly
+and its overhead has not been quantified.
 
 The sampling interval is controlled by `metricsIntervalSeconds` (default: **1 second**).
 
@@ -133,9 +133,9 @@ warmup and cooldown. Rows do not currently identify the phase.
 | Column | Unit | Source |
 |--------|------|--------|
 | `timestamp_iso` | ISO 8601 UTC | Wall clock at time of snapshot |
-| `attempted_rps` | req/s | Δ(attempted) ÷ Δt since last row |
-| `achieved_rps` | req/s | Δ(completed) ÷ Δt since last row |
-| `errors` | count | Δ(errors) in this interval |
+| `attempted_rps` | req/s | interval attempts ÷ interval duration |
+| `achieved_rps` | req/s | interval successful completions ÷ interval duration |
+| `errors` | count | failures recorded in this interval |
 | `p50_ms` | ms | HdrHistogram p50 — **interval only** |
 | `p95_ms` | ms | HdrHistogram p95 — **interval only** |
 | `p99_ms` | ms | HdrHistogram p99 — **interval only** |
@@ -145,6 +145,9 @@ warmup and cooldown. Rows do not currently identify the phase.
 > Percentiles are derived from the **per-interval histogram** captured and reset
 > together before writing each row. This prevents percentiles from converging toward a run-average over
 > time and allows transient spikes to be visible.
+> Rates are zero if the wall-clock interval duration is nonpositive. The first
+> row after an interval reset uses the actual interval counts, rather than a
+> zero baseline.
 
 File size: ≈ 100–150 bytes/row → ≈ 60–90 KB for a 600 s run per instance.
 

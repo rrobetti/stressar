@@ -128,4 +128,43 @@ public class MetricsCollectorTest {
         assertEquals(snapshot.getCompletedRequests(), HistogramAggregator.aggregateHistogramLogs(
                 Collections.singletonList(log), Collections.singletonList(snapshot.getCompletedRequests())).getTotalCount());
     }
+
+    @Test
+    public void timeseriesRowsUseEachIntervalSnapshotIncludingFirstAndAfterReset() throws Exception {
+        MetricsCollector collector = new MetricsCollector();
+        collector.recordAttempt();
+        collector.recordAttempt();
+        collector.recordSuccess(10_000_000);
+        collector.recordError("failure", "failed", 20_000_000);
+        MetricsSnapshot first = collector.getSnapshotAndReset();
+        first.setStartTimeMs(1_000);
+        first.setTimestampMs(1_500);
+
+        collector.recordAttempt();
+        collector.recordSuccess(30_000_000);
+        MetricsSnapshot second = collector.getSnapshotAndReset();
+        second.setStartTimeMs(1_500);
+        second.setTimestampMs(2_500);
+
+        collector.recordAttempt();
+        MetricsSnapshot zeroDuration = collector.getSnapshotAndReset();
+        zeroDuration.setStartTimeMs(2_500);
+        zeroDuration.setTimestampMs(2_500);
+
+        try (TimeseriesWriter writer = new TimeseriesWriter(temp.newFile("intervals.csv").toString())) {
+            writer.writeInterval(first);
+            writer.writeInterval(second);
+            writer.writeInterval(zeroDuration);
+            List<TimeseriesWriter.TimeseriesRow> rows = writer.getRows();
+            assertEquals(4.0, rows.get(0).attemptedRps, 0.001);
+            assertEquals(2.0, rows.get(0).achievedRps, 0.001);
+            assertEquals(1, rows.get(0).errors);
+            assertEquals(first.getP99(), rows.get(0).p99, 0.001);
+            assertEquals(1.0, rows.get(1).attemptedRps, 0.001);
+            assertEquals(1.0, rows.get(1).achievedRps, 0.001);
+            assertEquals(0, rows.get(1).errors);
+            assertEquals(second.getP99(), rows.get(1).p99, 0.001);
+            assertEquals(0.0, rows.get(2).attemptedRps, 0.001);
+        }
+    }
 }

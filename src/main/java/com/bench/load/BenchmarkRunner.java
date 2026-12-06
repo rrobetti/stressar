@@ -104,37 +104,13 @@ public class BenchmarkRunner {
                     Paths.get(outputDir, "timeseries.csv").toString())) {
 
                 Object phaseLock = new Object();
-                MetricsSnapshot[] previousSnapshot = new MetricsSnapshot[1];
                 try (MetricsSchedulerHandle metricsScheduler = new MetricsSchedulerHandle()) {
                     // Capture metrics at regular intervals
                     metricsScheduler.scheduled().scheduleAtFixedRate(() -> {
                         synchronized (phaseLock) {
                             try {
                                 MetricsSnapshot intervalSnapshot = intervalMetrics.getSnapshotAndReset();
-                                MetricsSnapshot cumulativeSnapshot = metrics.getSnapshot();
-                                MetricsSnapshot prev = previousSnapshot[0];
-                                previousSnapshot[0] = cumulativeSnapshot;
-                                long intervalStart = prev != null ? prev.getTimestampMs() : metrics.getStartTimeMs();
-                                double intervalSeconds = (cumulativeSnapshot.getTimestampMs() - intervalStart) / 1000.0;
-                                double intervalAttemptedRps = 0;
-                                double intervalAchievedRps = 0;
-                                if (prev != null && intervalSeconds > 0) {
-                                    long attemptedDelta = cumulativeSnapshot.getAttemptedRequests() - prev.getAttemptedRequests();
-                                    long completedDelta = cumulativeSnapshot.getCompletedRequests() - prev.getCompletedRequests();
-                                    intervalAttemptedRps = attemptedDelta / intervalSeconds;
-                                    intervalAchievedRps = completedDelta / intervalSeconds;
-                                }
-                                long intervalErrors = prev != null ? cumulativeSnapshot.getErrors() - prev.getErrors() : 0;
-                                timeseriesWriter.writeRow(
-                                        cumulativeSnapshot.getTimestampMs(),
-                                        intervalAttemptedRps,
-                                        intervalAchievedRps,
-                                        intervalErrors,
-                                        intervalSnapshot.getP50(),
-                                        intervalSnapshot.getP95(),
-                                        intervalSnapshot.getP99(),
-                                        intervalSnapshot.getP999(),
-                                        intervalSnapshot.getMax());
+                                timeseriesWriter.writeInterval(intervalSnapshot);
                             } catch (Exception e) {
                                 logger.error("Error collecting interval metrics", e);
                             }
@@ -152,7 +128,6 @@ public class BenchmarkRunner {
                         synchronized (phaseLock) {
                             metrics.reset();
                             intervalMetrics.reset();
-                            previousSnapshot[0] = null;
                             if (trueOpenLoop != null) {
                                 trueOpenLoop.resetAtWarmupEnd();
                             }

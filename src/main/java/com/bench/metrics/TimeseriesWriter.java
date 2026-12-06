@@ -25,6 +25,12 @@ public class TimeseriesWriter implements AutoCloseable {
     private void writeHeader() {
         writer.println("timestamp_iso,attempted_rps,achieved_rps,errors,p50_ms,p95_ms,p99_ms,p999_ms,max_ms");
     }
+
+    public void writeInterval(MetricsSnapshot snapshot) {
+        writeRow(snapshot.getTimestampMs(), snapshot.getAttemptedThroughput(),
+                snapshot.getAchievedThroughput(), snapshot.getErrors(), snapshot.getP50(),
+                snapshot.getP95(), snapshot.getP99(), snapshot.getP999(), snapshot.getMax());
+    }
     
     /**
      * Write a metrics row for a time interval.

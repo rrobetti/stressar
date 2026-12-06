@@ -50,6 +50,11 @@ public class MetricsSnapshot {
         }
         return (timestampMs - startTimeMs) / 1000.0;
     }
+
+    public double getAttemptedThroughput() {
+        double elapsedSeconds = getElapsedSeconds();
+        return elapsedSeconds > 0.0 ? attemptedRequests / elapsedSeconds : 0.0;
+    }
     
     public double getAchievedThroughput() {
         double elapsedSeconds = getElapsedSeconds();

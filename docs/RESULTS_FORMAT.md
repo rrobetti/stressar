@@ -557,8 +557,9 @@ new report if replicas, counts, run configurations or histograms are incomplete
 or incompatible; an existing report is left unchanged on failure. Set
 `STRESSAR_BENCH_BINARY` to use a different built executable. Collector snapshots
 and interval resets are synchronized with recording; final summary counts and
-the exported histogram come from the same snapshot. The cumulative and interval
-collectors are sampled separately, and snapshots briefly block metric recording.
+the exported histogram come from the same snapshot. Each timeseries row uses
+one interval snapshot; the cumulative and interval collectors are updated
+separately, and snapshots briefly block metric recording.
 Warmup resets and operations crossing phase boundaries still require further
 work before measurements can be treated as fully reliable.
 
