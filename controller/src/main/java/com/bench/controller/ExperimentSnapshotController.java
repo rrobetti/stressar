@@ -1,8 +1,11 @@
 package com.bench.controller;
 
+import com.bench.plan.SqlWorkloadMixConfig;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,7 +24,9 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -61,6 +66,53 @@ class ExperimentSnapshotController {
                 (rs, row) -> rs.getString(1), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Snapshot not found");
         return parseStoredJson(rows.get(0));
+    }
+
+    @GetMapping("/experiment-snapshots/{id}/sql-mix")
+    ObjectNode sqlMix(@PathVariable UUID id) {
+        JsonNode snapshot = get(id);
+        JsonNode distribution = snapshot.path("plan").path("workload").path("distribution");
+        JsonNode bindings = snapshot.path("sqlBindings");
+        if (!distribution.isArray() || distribution.isEmpty() || !bindings.isArray())
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Snapshot lacks a workload distribution or SQL bindings");
+        Map<String, JsonNode> definitions = new HashMap<>();
+        for (JsonNode binding : bindings) {
+            JsonNode group = binding.path("queryGroup");
+            if (!group.isTextual() || !binding.path("definition").isObject()
+                    || definitions.putIfAbsent(group.textValue(), binding.path("definition")) != null)
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Snapshot contains invalid SQL bindings");
+        }
+        ArrayNode groups = json.createArrayNode();
+        for (JsonNode entry : distribution) {
+            JsonNode name = entry.path("queryGroup");
+            JsonNode weight = entry.path("weight");
+            if (!name.isTextual() || !weight.isNumber())
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Snapshot contains an invalid workload group");
+            JsonNode definition = definitions.remove(name.textValue());
+            if (definition == null)
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Every workload group must have a SQL binding");
+            long exactWeight;
+            try {
+                exactWeight = weight.decimalValue().longValueExact();
+            } catch (ArithmeticException e) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Workload weight is not a supported integer", e);
+            }
+            ObjectNode group = groups.addObject();
+            group.put("name", name.textValue());
+            group.put("weight", exactWeight);
+            group.set("sql", definition);
+        }
+        if (!definitions.isEmpty())
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Snapshot has bindings absent from its workload distribution");
+        try {
+            SqlWorkloadMixConfig.parse(json.convertValue(groups, List.class));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Snapshot cannot be represented as a CLI SQL mix: " + e.getMessage(), e);
+        }
+        ObjectNode result = json.createObjectNode();
+        result.put("type", "CUSTOM_SQL_MIX");
+        result.set("sqlGroups", groups);
+        return result;
     }
 
     @PostMapping("/experiments/{id}/snapshots")

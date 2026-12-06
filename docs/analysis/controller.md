@@ -159,8 +159,8 @@ characters; at most 100 groups may be bound. Unbound groups are allowed.
 Referenced SQL definitions cannot be deleted, bound groups cannot be removed
 from the plan, and bindings must be cleared before changing the experiment's
 plan. Saving a binding does not validate SQL against a database or approve
-execution. These are mutable local references; portable packages and workload
-mix execution are not implemented. `POST /api/experiments/{id}/clone` with
+execution. These are mutable local references; portable packages and controller
+workload execution are not implemented. `POST /api/experiments/{id}/clone` with
 `{"name":"..."}` copies its bindings, plan and environment references
 transactionally; the clone starts an independent binding version. The browser
 binding editor supports plans with at most 1000 groups and rejects versions it
@@ -181,6 +181,19 @@ Existing snapshots created before SQL bindings were introduced do not include
 them. Snapshots do not include credentials, monitoring configuration, actual
 changes, outcomes, metrics or artifacts. SQL is executable content and may
 contain sensitive values; capture does not approve it. Retention is manual.
+
+For a snapshot whose every plan group is bound to SQL, the **View CLI SQL mix**
+link and authenticated `GET /api/experiment-snapshots/{id}/sql-mix` return a
+`workload` object fragment with the captured group order, weights and SQL. Copy
+it under `workload` in a CLI configuration and provide connection and load
+settings separately. This is a read-only preview: it does not translate plan
+steps or environments, execute or approve SQL, or validate database access.
+The CLI still requires `--allow-custom-sql`. Incomplete bindings, older
+snapshots without bindings, or plans incompatible with CLI mix limits return
+HTTP 422 rather than a partial mix. JSON numbers must be preserved exactly
+when editing, especially outside JavaScript's safe integer range. The
+fragment can contain sensitive SQL or parameter values; review it before
+sharing or execution.
 
 The authenticated `GET /api/components` and component catalogue page expose a
 read-only list of initial component type names and categories. Trusted Java SPI

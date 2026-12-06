@@ -789,9 +789,9 @@ derived from `workload.seed`. A single worker reproduces the selection sequence
 for the same seed; concurrent scheduling changes which operations receive
 particular selections and draws. Selection and per-group parameter generation
 use locks with unmeasured overhead. Current metrics combine all groups and
-report logical operations, not individual SQL statement rates. Definitions
-bound to a controller experiment are not automatically converted to this CLI
-configuration, and the controller cannot run them.
+report logical operations, not individual SQL statement rates. The controller
+can preview a CLI workload fragment from a captured configuration (see
+`docs/analysis/controller.md`), but cannot run it.
 
 ## Parameter Distributions
 

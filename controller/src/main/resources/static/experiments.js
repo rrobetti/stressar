@@ -136,6 +136,8 @@ $(function () {
                 const actions = $('<td>');
                 $('<a class="btn btn-sm btn-outline-primary me-1">View JSON</a>')
                     .attr('href', '/api/experiment-snapshots/' + item.id).appendTo(actions);
+                $('<a class="btn btn-sm btn-outline-secondary me-1">View CLI SQL mix</a>')
+                    .attr('href', '/api/experiment-snapshots/' + item.id + '/sql-mix').appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-danger">Delete snapshot</button>')
                     .on('click', function () {
                         if (window.confirm('Delete this configuration snapshot?'))

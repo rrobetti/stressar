@@ -36,6 +36,7 @@
 - [x] Persist and edit local experiment definitions referencing one plan and ordered environments, protecting referenced definitions from deletion.
 - [x] Capture and retain local, immutable plan/environment/inventory configuration snapshots with concurrent-edit isolation.
 - [x] Bind experiment plan groups to saved SQL definitions and capture their contents in new configuration snapshots.
+- [x] Preview a validated CLI SQL mix fragment from a fully bound configuration snapshot.
 - [x] Preview the legacy Ansible inventory groups for supported assignments, with explicit omissions and safety warnings.
 - [ ] Implement provisioning providers, component schemas, supported versions and lifecycle operations.
 - [ ] Implement visual topology editing and compatibility validation, and expand portability for future environment configuration.

@@ -1,5 +1,6 @@
 package com.bench.controller;
 
+import com.bench.plan.SqlWorkloadMixConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -103,6 +104,56 @@ class ExperimentSnapshotControllerTest {
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/experiments/" + UUID.randomUUID() + "/snapshots")
                         .with(httpBasic("admin", "test-password-123")).with(csrf()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void previewsSqlMixFromImmutableSnapshotWithoutExecutingIt() throws Exception {
+        UUID snapshot = UUID.randomUUID();
+        UUID experiment = UUID.randomUUID();
+        String sql = "{\"schemaVersion\":1,\"name\":\"read\",\"statements\":[{\"name\":\"query\","
+                + "\"sql\":\"SELECT ?\",\"parameters\":[{\"type\":\"LONG\",\"value\":9223372036854775807}]}]}";
+        String document = "{\"plan\":{\"workload\":{\"distribution\":[{\"queryGroup\":\"read\",\"weight\":3.0},"
+                + "{\"queryGroup\":\"write\",\"weight\":1}]}},\"sqlBindings\":["
+                + "{\"queryGroup\":\"write\",\"definition\":" + sql + "},"
+                + "{\"queryGroup\":\"read\",\"definition\":" + sql + "}]}";
+        db.update("INSERT INTO experiment_snapshots VALUES (?, ?, ?, ?, ?)",
+                snapshot, experiment, "preview", "2026-01-01T00:00:00.000000000Z", document);
+        mvc.perform(get("/api/experiment-snapshots/" + snapshot + "/sql-mix"))
+                .andExpect(status().isUnauthorized());
+        String result = mvc.perform(get("/api/experiment-snapshots/" + snapshot + "/sql-mix")
+                        .with(httpBasic("admin", "test-password-123")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.type").value("CUSTOM_SQL_MIX"))
+                .andExpect(jsonPath("$.sqlGroups[0].name").value("read"))
+                .andExpect(jsonPath("$.sqlGroups[0].weight").value(3))
+                .andExpect(jsonPath("$.sqlGroups[1].name").value("write"))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode node = json.readTree(result);
+        assertEquals(Long.MAX_VALUE, node.path("sqlGroups").get(0).path("sql").path("statements")
+                .get(0).path("parameters").get(0).path("value").longValue());
+        assertEquals(4, SqlWorkloadMixConfig.parse(json.convertValue(node.path("sqlGroups"), List.class)).getTotalWeight());
+    }
+
+    @Test
+    void refusesIncompleteOrUnrepresentableSqlMixSnapshots() throws Exception {
+        UUID experiment = UUID.randomUUID();
+        String sql = "{\"name\":\"read\",\"statements\":[{\"name\":\"query\",\"sql\":\"SELECT 1\"}]}";
+        for (String document : List.of(
+                "{\"plan\":{\"workload\":{\"distribution\":[{\"queryGroup\":\"read\",\"weight\":1}]}}}",
+                "{\"plan\":{\"workload\":{\"distribution\":[{\"queryGroup\":\"read\",\"weight\":1}]}},\"sqlBindings\":[]}",
+                "{\"plan\":{\"workload\":{\"distribution\":[{\"queryGroup\":\"read\",\"weight\":9223372036854775807},"
+                        + "{\"queryGroup\":\"write\",\"weight\":1}]}},\"sqlBindings\":["
+                        + "{\"queryGroup\":\"read\",\"definition\":" + sql + "},"
+                        + "{\"queryGroup\":\"write\",\"definition\":" + sql + "}]}")) {
+            UUID snapshot = UUID.randomUUID();
+            db.update("INSERT INTO experiment_snapshots VALUES (?, ?, ?, ?, ?)",
+                    snapshot, experiment, "incomplete", "2026-01-01T00:00:00.000000000Z", document);
+            mvc.perform(get("/api/experiment-snapshots/" + snapshot + "/sql-mix")
+                            .with(httpBasic("admin", "test-password-123")))
+                    .andExpect(status().isUnprocessableEntity());
+        }
+        mvc.perform(get("/api/experiment-snapshots/" + UUID.randomUUID() + "/sql-mix")
+                        .with(httpBasic("admin", "test-password-123")))
                 .andExpect(status().isNotFound());
     }
 
