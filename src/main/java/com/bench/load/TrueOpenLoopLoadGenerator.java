@@ -11,6 +11,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * True open-loop load generator using absolute time-based scheduling.
@@ -45,7 +46,7 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
      */
     static final double AUTO_SIZE_HEADROOM = 1.10;
 
-    private final int targetRps;
+    private final AtomicReference<Rate> rate;
     private final int numWorkers;
     private final long shutdownAwaitMs;
     private final int queueCapacity;
@@ -101,7 +102,7 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
         if (queueCapacity < -1) {
             throw new IllegalArgumentException("queueCapacity must be -1, 0, or a positive integer");
         }
-        this.targetRps = targetRps;
+        this.rate = new AtomicReference<>(new Rate(0, targetRps));
         this.numWorkers = numWorkers;
         this.shutdownAwaitMs = shutdownAwaitMs;
         this.queueCapacity = queueCapacity == 0 ? numWorkers : queueCapacity;
@@ -173,7 +174,7 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
         }
         
         logger.info("Starting true open-loop load generator: target={} rps, workers={}, queue capacity={}",
-                   targetRps, numWorkers, queueCapacity == -1 ? "unbounded" : queueCapacity);
+                   rate.get().targetRps, numWorkers, queueCapacity == -1 ? "unbounded" : queueCapacity);
         
         // Start dispatcher thread
         dispatcherThread = new Thread(this::dispatchLoop, "open-loop-dispatcher");
@@ -185,15 +186,34 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
      * Main dispatch loop - maintains absolute time schedule.
      */
     private void dispatchLoop() {
-        long intervalNanos = 1_000_000_000L / targetRps;
+        Rate currentRate = rate.get();
+        long intervalNanos = 1_000_000_000L / currentRate.targetRps;
         long nextSendTimeNanos = System.nanoTime();
         
         logger.info("Dispatcher starting: intervalNanos={}", intervalNanos);
         
         while (!stopping.get()) {
             long nowNanos = System.nanoTime();
-            
-            // Check if we're late
+            Rate updatedRate = rate.get();
+            if (updatedRate.version != currentRate.version) {
+                currentRate = updatedRate;
+                intervalNanos = 1_000_000_000L / currentRate.targetRps;
+                nextSendTimeNanos = nowNanos + intervalNanos;
+            }
+
+            if (nowNanos < nextSendTimeNanos) {
+                long waitNanos = nextSendTimeNanos - nowNanos;
+                if (waitNanos > 10_000) {
+                    LockSupport.parkNanos(waitNanos - 10_000);
+                } else {
+                    while (System.nanoTime() < nextSendTimeNanos && !stopping.get()
+                            && rate.get() == currentRate) {
+                        Thread.onSpinWait();
+                    }
+                }
+                continue;
+            }
+
             if (nowNanos > nextSendTimeNanos) {
                 long delayNanos = nowNanos - nextSendTimeNanos;
                 schedulingDelaysNanos.addAndGet(delayNanos);
@@ -205,22 +225,12 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
                     logger.debug("Missed {} operation opportunities (system overloaded)", missedIntervals);
                 }
                 
-                // Proceed immediately without catch-up burst
-                nextSendTimeNanos = nowNanos + intervalNanos;
-            } else {
-                // Wait until nextSendTimeNanos
-                long waitNanos = nextSendTimeNanos - nowNanos;
-                if (waitNanos > 10_000) {
-                    // For longer waits, use parkNanos (more efficient)
-                    LockSupport.parkNanos(waitNanos);
+                if (missedIntervals > 0) {
+                    nextSendTimeNanos = nowNanos + intervalNanos;
                 } else {
-                    // For very short waits, busy-wait for precision
-                    while (System.nanoTime() < nextSendTimeNanos && !stopping.get()) {
-                        Thread.onSpinWait();
-                    }
+                    nextSendTimeNanos += intervalNanos;
                 }
-                
-                // Advance to next scheduled time
+            } else {
                 nextSendTimeNanos += intervalNanos;
             }
 
@@ -335,6 +345,47 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
 
     public int getQueueCapacity() {
         return queueCapacity;
+    }
+
+    /**
+     * Atomically replace the rate if the caller's version is current.
+     * An update does not restart workers or clear queued operations.
+     */
+    public long updateTargetRps(long expectedVersion, int targetRps) {
+        if (targetRps < 1 || targetRps > 1_000_000_000) {
+            throw new IllegalArgumentException("targetRps must be between 1 and 1000000000");
+        }
+        if (!running.get() || stopping.get()) {
+            throw new IllegalStateException("Load generator is not running");
+        }
+        Rate previous = rate.get();
+        if (previous.version != expectedVersion) {
+            throw new IllegalStateException("Stale rate version");
+        }
+        Rate next = new Rate(Math.addExact(previous.version, 1), targetRps);
+        if (!rate.compareAndSet(previous, next)) {
+            throw new IllegalStateException("Stale rate version");
+        }
+        LockSupport.unpark(dispatcherThread);
+        return next.version;
+    }
+
+    public long getRateVersion() {
+        return rate.get().version;
+    }
+
+    public int getTargetRps() {
+        return rate.get().targetRps;
+    }
+
+    private static final class Rate {
+        private final long version;
+        private final int targetRps;
+
+        private Rate(long version, int targetRps) {
+            this.version = version;
+            this.targetRps = targetRps;
+        }
     }
 
     public long getWorkerQueueDelayNanos() {

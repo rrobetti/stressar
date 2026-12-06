@@ -299,6 +299,11 @@ not drained there. An operation enqueued during warmup may begin or complete in
 measurement; queue delay is attributed when its worker starts. The current
 runner does not yet provide exact phase-boundary attribution.
 
+The open-loop generator also exposes a version-checked local Java rate-update
+method. The dispatcher applies it on a subsequent iteration without restarting
+workers or clearing queued operations. This is not yet a controller or remote
+agent feature, and the current runner does not record an update timeline.
+
 ---
 
 ### OJP-specific metrics

@@ -23,7 +23,9 @@ networking assumptions do not establish security for a management plane.
 
 * `BenchmarkRunner` creates a connection provider, workload and load generator
   for one run and resets cumulative and interval metrics after warmup. Its
-  generator API only exposes start/stop, not atomic live reconfiguration.
+  general generator API only exposes start/stop. The open-loop generator now
+  has a local, version-checked rate update that preserves its worker pool, but
+  it is not connected to the CLI, controller or a remote control protocol.
   Queued and in-flight work can cross the warmup boundary, so resets alone
   cannot provide precise phase attribution. A distributed engine must add
   operation-level phase identity rather than relying on these resets.
@@ -32,7 +34,9 @@ networking assumptions do not establish security for a management plane.
   forced cancellations and aggregate worker wait separately from dispatcher
   scheduling delay. Explicit legacy unbounded mode exists for compatibility.
   The current collector still does not provide per-operation queue-delay
-  histograms or per-group phase metrics.
+  histograms or per-group phase metrics. Local rate changes are applied by the
+  dispatcher on its next iteration; already queued operations are not removed,
+  and there is no coordinated timestamp or durable update history yet.
 * `HistogramAggregator` merges HDR histogram counts, while
   `SystemMetricsCollector` measures the local bench JVM rather than remote
   database machines. Prometheus infrastructure metrics must be attributed to

@@ -5,6 +5,8 @@ import com.bench.workloads.Workload;
 import org.junit.Test;
 
 import java.sql.SQLException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -223,5 +225,42 @@ public class TrueOpenLoopLoadGeneratorTest {
             release.countDown();
             generator.stop();
         }
+    }
+
+    @Test
+    public void changesRateWithoutRestartingWorkerAndRejectsStaleUpdates() throws Exception {
+        CountDownLatch first = new CountDownLatch(1);
+        CountDownLatch operations = new CountDownLatch(8);
+        Set<Long> threads = ConcurrentHashMap.newKeySet();
+        Workload workload = new Workload(null, 42, 1, 1, false, 1) {
+            @Override
+            public void execute() {
+                threads.add(Thread.currentThread().getId());
+                first.countDown();
+                operations.countDown();
+            }
+
+            @Override
+            public String getName() {
+                return "rate-test";
+            }
+        };
+        TrueOpenLoopLoadGenerator generator = new TrueOpenLoopLoadGenerator(
+                workload, new MetricsCollector(), new MetricsCollector(), 1, 1, 1000);
+        try {
+            generator.start();
+            assertTrue(first.await(2, TimeUnit.SECONDS));
+            assertEquals(1, generator.updateTargetRps(0, 200));
+            assertEquals(200, generator.getTargetRps());
+            assertTrue("new rate should take effect without waiting for the old interval",
+                    operations.await(700, TimeUnit.MILLISECONDS));
+            assertEquals(1, threads.size());
+            assertThrows(IllegalStateException.class, () -> generator.updateTargetRps(0, 50));
+            assertEquals(2, generator.updateTargetRps(1, 50));
+            assertEquals(2, generator.getRateVersion());
+        } finally {
+            generator.stop();
+        }
+        assertThrows(IllegalStateException.class, () -> generator.updateTargetRps(2, 20));
     }
 }
