@@ -88,6 +88,25 @@ $(function () {
                         .done(function () { $('#notice').text('SSH connection succeeded for ' + machine.name).removeClass('d-none'); })
                         .fail(showError).always(function () { button.prop('disabled', false); });
                 }).appendTo(actions);
+                $('<button type="button" class="btn btn-sm btn-outline-success me-1">Check sudo</button>').on('click', function () {
+                    const button = $(this).prop('disabled', true);
+                    error.addClass('d-none');
+                    $('#notice').addClass('d-none');
+                    $.ajax({url: '/api/machines/' + machine.id + '/privileges', method: 'POST',
+                        headers: {[csrf.headerName]: csrf.token}})
+                        .done(function (result) {
+                            const descriptions = {
+                                ROOT: 'SSH user is root',
+                                SUDO_NOT_FOUND: 'sudo was not found on standard system paths',
+                                SUDO_TRUE_ALLOWED: 'sudo -n /usr/bin/true succeeded',
+                                SUDO_TRUE_FAILED: 'sudo -n /usr/bin/true failed (it may require a password or be disallowed)'
+                            };
+                            const description = descriptions[result.status] || 'Unknown privilege-check result';
+                            $('#notice').text(machine.name + ': ' + description + ' (' + result.sshUsername + '@'
+                                + result.host + ':' + result.sshPort + '). Other commands were not checked.')
+                                .removeClass('d-none');
+                        }).fail(showError).always(function () { button.prop('disabled', false); });
+                }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-info me-1">Discover</button>').on('click', function () {
                     const button = $(this).prop('disabled', true);
                     error.addClass('d-none');

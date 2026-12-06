@@ -60,6 +60,16 @@ class MachineControllerTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONNECTED"));
         org.mockito.Mockito.verify(ssh).test(org.mockito.ArgumentMatchers.argThat(machineValue ->
                 machineValue.id().equals(UUID.fromString(id))));
+        org.mockito.Mockito.when(ssh.checkPrivileges(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(MachinePrivileges.Status.SUDO_TRUE_ALLOWED);
+        mvc.perform(post("/api/machines/" + id + "/privileges")
+                        .with(httpBasic("admin", "test-password-123")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUDO_TRUE_ALLOWED"))
+                .andExpect(jsonPath("$.host").value("127.0.0.1"))
+                .andExpect(jsonPath("$.sshUsername").value("bench"));
+        mvc.perform(post("/api/machines/" + id + "/privileges")
+                        .with(httpBasic("admin", "test-password-123")))
+                .andExpect(status().isForbidden());
         org.mockito.Mockito.when(ssh.discover(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(Map.of("os", "Ubuntu", "cpuCores", "8"));
         mvc.perform(post("/api/machines/" + id + "/discovery")
@@ -142,6 +152,39 @@ class MachineControllerTest {
             org.junit.jupiter.api.Assertions.assertEquals(409, result.get(5, TimeUnit.SECONDS).getResponse().getStatus());
             mvc.perform(get("/api/machines/" + id + "/discovery").with(httpBasic("admin", "test-password-123")))
                     .andExpect(status().isNotFound());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void rejectsPrivilegeResultIfTargetChangedDuringProbe() throws Exception {
+        String machine = "{\"name\":\"privilege-race\",\"host\":\"first\",\"sshPort\":22,\"sshUsername\":\"bench\"}";
+        String response = mvc.perform(post("/api/machines").with(httpBasic("admin", "test-password-123"))
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(machine))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        org.mockito.Mockito.when(ssh.checkPrivileges(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            started.countDown();
+            if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Test timed out");
+            return MachinePrivileges.Status.ROOT;
+        });
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var result = executor.submit(() -> mvc.perform(post("/api/machines/" + id + "/privileges")
+                    .with(httpBasic("admin", "test-password-123")).with(csrf())).andReturn());
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            mvc.perform(put("/api/machines/" + id).with(httpBasic("admin", "test-password-123"))
+                            .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(machine.replace("first", "second")))
+                    .andExpect(status().isOk());
+            mvc.perform(put("/api/machines/" + id).with(httpBasic("admin", "test-password-123"))
+                            .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(machine))
+                    .andExpect(status().isOk());
+            release.countDown();
+            org.junit.jupiter.api.Assertions.assertEquals(409, result.get(5, TimeUnit.SECONDS).getResponse().getStatus());
         } finally {
             release.countDown();
             executor.shutdownNow();

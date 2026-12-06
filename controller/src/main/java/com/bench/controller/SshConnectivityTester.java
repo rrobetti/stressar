@@ -44,6 +44,11 @@ class SshConnectivityTester {
         return MachineDiscovery.parse(run(machine, command, true));
     }
 
+    MachinePrivileges.Status checkPrivileges(MachineController.Machine machine) {
+        String command = "/bin/sh -c '" + MachinePrivileges.SCRIPT.replace("'", "'\\''") + "'";
+        return MachinePrivileges.parse(run(machine, command, true));
+    }
+
     private String run(MachineController.Machine machine, String command, boolean captureOutput) {
         if (!machine.host().matches(MachineController.HOST_PATTERN)
                 || !machine.sshUsername().matches(MachineController.USER_PATTERN)
@@ -90,12 +95,12 @@ class SshConnectivityTester {
             if (output != null) {
                 byte[] bytes = output.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
                 if (bytes.length > 65536) {
-                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "SSH discovery response too large");
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "SSH response too large");
                 }
                 try {
                     return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
                 } catch (CharacterCodingException e) {
-                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid SSH discovery encoding", e);
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid SSH response encoding", e);
                 }
             }
             return "";
@@ -105,9 +110,9 @@ class SshConnectivityTester {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "SSH check interrupted", e);
         } catch (TimeoutException e) {
-            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "SSH discovery timed out", e);
+            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "SSH response timed out", e);
         } catch (ExecutionException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Unable to read SSH discovery response", e);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Unable to read SSH response", e);
         } finally {
             if (process != null && process.isAlive()) {
                 process.destroyForcibly();

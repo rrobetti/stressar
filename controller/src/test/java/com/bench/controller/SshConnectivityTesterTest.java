@@ -113,6 +113,26 @@ class SshConnectivityTesterTest {
     }
 
     @Test
+    void checksPrivilegesWithFixedCommandAndRejectsUnexpectedOutput() throws Exception {
+        Path capture = temp.resolve("privilege-args");
+        Path executable = script("printf '%s\\n' \"$@\" > '" + capture + "'\nprintf 'SUDO_TRUE_ALLOWED\\n'\n");
+        SshConnectivityTester tester = new SshConnectivityTester(executable.toString(), Duration.ofSeconds(2), 1);
+        assertEquals(MachinePrivileges.Status.SUDO_TRUE_ALLOWED, tester.checkPrivileges(machine("host", "bench", 22)));
+        List<String> args = Files.readAllLines(capture);
+        assertTrue(args.contains("StrictHostKeyChecking=yes"));
+        assertTrue(args.contains("BatchMode=yes"));
+        assertTrue(String.join("\n", args).contains("sudo -n /usr/bin/true"));
+        assertTrue(String.join("\n", args).contains("PATH=/usr/sbin:/usr/bin:/sbin:/bin"));
+        for (String invalid : List.of("", "ROOT", "ROOT\nmore\n", "ALLOWED\n")) {
+            assertEquals(HttpStatus.BAD_GATEWAY, assertThrows(ResponseStatusException.class,
+                    () -> MachinePrivileges.parse(invalid)).getStatusCode());
+        }
+        assertEquals(MachinePrivileges.Status.ROOT, MachinePrivileges.parse("ROOT\n"));
+        assertEquals(MachinePrivileges.Status.SUDO_NOT_FOUND, MachinePrivileges.parse("SUDO_NOT_FOUND\n"));
+        assertEquals(MachinePrivileges.Status.SUDO_TRUE_FAILED, MachinePrivileges.parse("SUDO_TRUE_FAILED\n"));
+    }
+
+    @Test
     void discoveryDeadlineIncludesReadingOutput() throws Exception {
         Path executable = script("sleep 3 &\nexit 0\n");
         SshConnectivityTester tester = new SshConnectivityTester(executable.toString(), Duration.ofMillis(200), 1);

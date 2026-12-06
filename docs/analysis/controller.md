@@ -52,6 +52,18 @@ check does not verify sudo, reservations or provisioning.
 The controller logs the actor, machine ID and outcome; a durable audit facility
 is not yet implemented. Check targets carefully before initiating a connection.
 
+The **Check sudo** action and authenticated, CSRF-protected
+`POST /api/machines/{id}/privileges` use the same bounded SSH path. They check
+the SSH user's UID and, if it is not root and `sudo` is found on standard
+system paths, run only
+`sudo -n /usr/bin/true`. A success proves that this particular command succeeded
+without an interactive prompt at that moment, not that other commands or
+provisioning operations are permitted. A failure may indicate a required
+password, policy denial or another sudo error. The check can generate sudo
+audit entries or affect sudo's authentication timestamp. Results are not
+stored; the response includes the target and is rejected if the registered SSH
+target changed during the probe. No credentials are entered or returned.
+
 The **Discover** action and authenticated, CSRF-protected
 `POST /api/machines/{id}/discovery` use the same SSH restrictions and run a
 fixed read-only Linux probe without sudo. It reports OS, kernel, architecture,

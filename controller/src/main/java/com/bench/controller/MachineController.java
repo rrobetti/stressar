@@ -66,6 +66,7 @@ class MachineController {
     record Machine(UUID id, String name, String host, int sshPort, String sshUsername,
                    List<String> labels, List<String> groups, @JsonIgnore long targetVersion) {}
     record ConnectivityResult(String status) {}
+    record PrivilegeResult(MachinePrivileges.Status status, String host, int sshPort, String sshUsername) {}
 
     @GetMapping
     List<Machine> list() {
@@ -107,6 +108,23 @@ class MachineController {
             return result;
         } catch (ResponseStatusException e) {
             logger.warn("SSH discovery actor={} machine={} status={}", actor, id, e.getStatusCode());
+            throw e;
+        }
+    }
+
+    @PostMapping("/{id}/privileges")
+    PrivilegeResult checkPrivileges(@PathVariable UUID id) {
+        Machine target = find(id);
+        String actor = SecurityContextHolder.getContext().getAuthentication().getName();
+        try {
+            MachinePrivileges.Status status = ssh.checkPrivileges(target);
+            if (find(id).targetVersion() != target.targetVersion()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Machine SSH target changed during privilege check");
+            }
+            logger.info("SSH privilege check actor={} machine={} outcome={}", actor, id, status);
+            return new PrivilegeResult(status, target.host(), target.sshPort(), target.sshUsername());
+        } catch (ResponseStatusException e) {
+            logger.warn("SSH privilege check actor={} machine={} status={}", actor, id, e.getStatusCode());
             throw e;
         }
     }

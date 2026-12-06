@@ -10,6 +10,7 @@
 - [ ] Connect dynamic updates to authenticated agents, synchronized distributed execution and recorded timelines.
 - [x] Add bounded SSH connectivity checks using controller-local keys and existing known hosts.
 - [x] Add basic Linux discovery over the same bounded SSH path and persist its latest result per machine.
+- [x] Add a bounded noninteractive root/sudo-true privilege probe with stale-target protection.
 - [x] Add machine labels and groups, preserving existing records and older API updates.
 - [x] Merge replica histograms in the CLI aggregation path, reject incomplete inputs, and summarize repetitions separately.
 - [x] Use concurrent data structures for latency samples and error-type recording.
@@ -17,7 +18,7 @@
 - [x] Make individual collector snapshots and interval snapshot/reset atomic; export the histogram captured with the final summary.
 - [ ] Address phase-boundary attribution and synchronization between cumulative and interval collectors.
 - [x] Add persistent manual, per-inventory-record reservations with exclusive acquisition and stale-release protection.
-- [ ] Machine SSH credential storage, password authentication, permission discovery and execution-managed reservations.
+- [ ] Machine SSH credential storage, password authentication, broader permission discovery and execution-managed reservations.
 - [x] Expose a read-only catalogue of component type names through the API and UI, extensible by explicitly trusted metadata providers.
 - [x] Persist basic environment definitions, component-to-machine assignments and directed links; prevent deletion of referenced machines.
 - [x] Import/export basic portable environments in JSON/YAML with explicit machine-role remapping.
