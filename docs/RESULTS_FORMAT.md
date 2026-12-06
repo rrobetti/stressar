@@ -76,14 +76,14 @@ results/
 `instance_{id}/timeseries.csv`
 
 ### Purpose
-Per-second metrics captured during the benchmark steady-state phase.
+Periodic metrics captured while the benchmark's sampling scheduler runs.
 
 ### Column Schema
 
 | Column Name | Type | Unit | Description |
 |-------------|------|------|-------------|
 | `timestamp_iso` | String | ISO 8601 | Timestamp of metric snapshot (e.g., `2024-02-18T14:30:45Z`) |
-| `attempted_rps` | Double | req/sec | Target RPS (open-loop) or offered load (closed-loop) |
+| `attempted_rps` | Double | req/sec | Recorded worker attempts per second, not the configured open-loop target |
 | `achieved_rps` | Double | req/sec | Actual completed requests per second |
 | `errors` | Integer | count | Number of failed requests in this second |
 | `p50_ms` | Double | milliseconds | 50th percentile (median) latency |
@@ -107,7 +107,7 @@ timestamp_iso,attempted_rps,achieved_rps,errors,p50_ms,p95_ms,p99_ms,p999_ms,max
 - Rows are written in real-time (streamed, not buffered)
 - Sampling interval controlled by `metricsIntervalSeconds` (default: 1 second)
 - Latencies calculated from HDR histogram snapshots
-- Only includes steady-state phase (excludes warmup and cooldown)
+- Rows can include warmup and cooldown and do not identify their phase.
 
 ### Data Size
 - Approximately **100-150 bytes per row**
@@ -555,10 +555,11 @@ The Ansible report uses `bench aggregate --replica-dir` to merge `replica-N`
 histograms and requires the built `bench` executable. It refuses to generate a
 new report if replicas, counts, run configurations or histograms are incomplete
 or incompatible; an existing report is left unchanged on failure. Set
-`STRESSAR_BENCH_BINARY` to use a different built executable. Concurrent workers
-use a concurrent histogram and error map, but live snapshots are not atomic
-across counters and histogram.
-Warmup resets and operations crossing phase boundaries also require further
+`STRESSAR_BENCH_BINARY` to use a different built executable. Collector snapshots
+and interval resets are synchronized with recording; final summary counts and
+the exported histogram come from the same snapshot. The cumulative and interval
+collectors are sampled separately, and snapshots briefly block metric recording.
+Warmup resets and operations crossing phase boundaries still require further
 work before measurements can be treated as fully reliable.
 
 ---

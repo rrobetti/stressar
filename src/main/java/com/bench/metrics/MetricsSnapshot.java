@@ -1,5 +1,7 @@
 package com.bench.metrics;
 
+import org.HdrHistogram.Histogram;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -14,6 +16,7 @@ public class MetricsSnapshot {
     private long errors;
     private Map<String, Long> errorsByType = new HashMap<>();
     private Map<String, String> firstErrorMessageByType = new HashMap<>();
+    private transient Histogram latencyHistogram;
     
     // Latency percentiles in milliseconds
     private double p50;
@@ -31,6 +34,15 @@ public class MetricsSnapshot {
     private Long gcPauseMsTotal;
     private Integer dbActiveConnectionsMedian;
     private Integer queueDepthMax;
+
+    void setLatencyHistogram(Histogram histogram) {
+        this.latencyHistogram = histogram;
+    }
+
+    public Histogram copyLatencyHistogram() {
+        if (latencyHistogram == null) throw new IllegalStateException("Snapshot has no captured histogram");
+        return latencyHistogram.copy();
+    }
 
     private double getElapsedSeconds() {
         if (timestampMs <= startTimeMs) {

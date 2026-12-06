@@ -4,6 +4,7 @@ import com.bench.config.BenchmarkConfig;
 import com.bench.config.ConnectionProvider;
 import com.bench.config.ConnectionProviderFactory;
 import com.bench.config.OjpProvider;
+import com.bench.metrics.LatencyRecorder;
 import com.bench.metrics.MetricsCollector;
 import com.bench.metrics.MetricsSnapshot;
 import com.bench.metrics.SummaryWriter;
@@ -20,8 +21,6 @@ import java.nio.file.Paths;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -104,54 +103,41 @@ public class BenchmarkRunner {
             try (TimeseriesWriter timeseriesWriter = new TimeseriesWriter(
                     Paths.get(outputDir, "timeseries.csv").toString())) {
 
-                List<MetricsSnapshot> intervalSnapshots = new ArrayList<>();
+                Object phaseLock = new Object();
+                MetricsSnapshot[] previousSnapshot = new MetricsSnapshot[1];
                 try (MetricsSchedulerHandle metricsScheduler = new MetricsSchedulerHandle()) {
                     // Capture metrics at regular intervals
                     metricsScheduler.scheduled().scheduleAtFixedRate(() -> {
-                        try {
-                            // Get snapshot of interval metrics (includes per-interval histogram)
-                            MetricsSnapshot intervalSnapshot = intervalMetrics.getSnapshot();
-
-                            // Also get cumulative snapshot for counting
-                            MetricsSnapshot cumulativeSnapshot = metrics.getSnapshot();
-                            intervalSnapshots.add(cumulativeSnapshot);
-
-                            long intervalStart = intervalSnapshots.size() > 1
-                                    ? intervalSnapshots.get(intervalSnapshots.size() - 2).getTimestampMs()
-                                    : metrics.getStartTimeMs();
-
-                            double intervalSeconds = (cumulativeSnapshot.getTimestampMs() - intervalStart) / 1000.0;
-                            double intervalAttemptedRps = 0;
-                            double intervalAchievedRps = 0;
-
-                            if (intervalSnapshots.size() > 1) {
-                                MetricsSnapshot prev = intervalSnapshots.get(intervalSnapshots.size() - 2);
-                                long attemptedDelta = cumulativeSnapshot.getAttemptedRequests() - prev.getAttemptedRequests();
-                                long completedDelta = cumulativeSnapshot.getCompletedRequests() - prev.getCompletedRequests();
-                                intervalAttemptedRps = attemptedDelta / intervalSeconds;
-                                intervalAchievedRps = completedDelta / intervalSeconds;
+                        synchronized (phaseLock) {
+                            try {
+                                MetricsSnapshot intervalSnapshot = intervalMetrics.getSnapshotAndReset();
+                                MetricsSnapshot cumulativeSnapshot = metrics.getSnapshot();
+                                MetricsSnapshot prev = previousSnapshot[0];
+                                previousSnapshot[0] = cumulativeSnapshot;
+                                long intervalStart = prev != null ? prev.getTimestampMs() : metrics.getStartTimeMs();
+                                double intervalSeconds = (cumulativeSnapshot.getTimestampMs() - intervalStart) / 1000.0;
+                                double intervalAttemptedRps = 0;
+                                double intervalAchievedRps = 0;
+                                if (prev != null && intervalSeconds > 0) {
+                                    long attemptedDelta = cumulativeSnapshot.getAttemptedRequests() - prev.getAttemptedRequests();
+                                    long completedDelta = cumulativeSnapshot.getCompletedRequests() - prev.getCompletedRequests();
+                                    intervalAttemptedRps = attemptedDelta / intervalSeconds;
+                                    intervalAchievedRps = completedDelta / intervalSeconds;
+                                }
+                                long intervalErrors = prev != null ? cumulativeSnapshot.getErrors() - prev.getErrors() : 0;
+                                timeseriesWriter.writeRow(
+                                        cumulativeSnapshot.getTimestampMs(),
+                                        intervalAttemptedRps,
+                                        intervalAchievedRps,
+                                        intervalErrors,
+                                        intervalSnapshot.getP50(),
+                                        intervalSnapshot.getP95(),
+                                        intervalSnapshot.getP99(),
+                                        intervalSnapshot.getP999(),
+                                        intervalSnapshot.getMax());
+                            } catch (Exception e) {
+                                logger.error("Error collecting interval metrics", e);
                             }
-
-                            long intervalErrors = intervalSnapshots.size() > 1 ? cumulativeSnapshot.getErrors()
-                                    - intervalSnapshots.get(intervalSnapshots.size() - 2).getErrors() : 0;
-
-                            // FIXED: Use per-interval histogram percentiles, not cumulative
-                            timeseriesWriter.writeRow(
-                                    cumulativeSnapshot.getTimestampMs(),
-                                    intervalAttemptedRps,
-                                    intervalAchievedRps,
-                                    intervalErrors,
-                                    intervalSnapshot.getP50(), // Per-interval percentiles
-                                    intervalSnapshot.getP95(),
-                                    intervalSnapshot.getP99(),
-                                    intervalSnapshot.getP999(),
-                                    intervalSnapshot.getMax());
-
-                            // Reset interval metrics for next window
-                            intervalMetrics.reset();
-
-                        } catch (Exception e) {
-                            logger.error("Error collecting interval metrics", e);
                         }
                     }, config.getMetricsIntervalSeconds(), config.getMetricsIntervalSeconds(), TimeUnit.SECONDS);
 
@@ -163,14 +149,13 @@ public class BenchmarkRunner {
 
                         // Reset metrics after warmup: counters and the start-time clock so that
                         // elapsed-time / RPS calculations reflect the steady-state window only.
-                        metrics.reset();
-                        intervalMetrics.reset();
-                        // Clear interval snapshot history so delta calculations don't mix
-                        // warmup and steady-state counts, which would produce negative RPS.
-                        intervalSnapshots.clear();
-                        // Reset open-loop diagnostic counters for the same reason.
-                        if (trueOpenLoop != null) {
-                            trueOpenLoop.resetAtWarmupEnd();
+                        synchronized (phaseLock) {
+                            metrics.reset();
+                            intervalMetrics.reset();
+                            previousSnapshot[0] = null;
+                            if (trueOpenLoop != null) {
+                                trueOpenLoop.resetAtWarmupEnd();
+                            }
                         }
                         logger.info("Warmup complete, metrics reset");
                     } else {
@@ -258,7 +243,7 @@ public class BenchmarkRunner {
             summaryWriter.writeSummary(Paths.get(outputDir, "summary.json").toString(), summary);
 
             // Export HDR histogram
-            metrics.getLatencyRecorder().exportToLog(
+            LatencyRecorder.exportHistogramToLog(finalSnapshot.copyLatencyHistogram(),
                     Paths.get(outputDir, "hdr.hlog").toString(),
                     steadyStateStart);
 

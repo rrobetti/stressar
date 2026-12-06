@@ -70,7 +70,7 @@ separately as the *scheduling delay* metric (see §4).
 flowchart LR
     subgraph BenchJVM ["Bench JVM (per replica)"]
         WT["Worker Thread\nexecuteWorkload()\nrecordSuccess / recordError"]
-        IS["Interval Sampler\nevery N seconds\ngetSnapshot → reset"]
+        IS["Interval Sampler\nevery N seconds\nsnapshot and reset"]
         SC["SystemMetricsCollector\nevery 5 s\nCPU% + GC pause"]
     end
 
@@ -107,11 +107,15 @@ There are **two** `MetricsCollector` instances running in parallel inside each b
 | Collector | Purpose | Reset cadence |
 |-----------|---------|---------------|
 | `metrics` (cumulative) | Tracks totals from warmup-reset onwards; used for `summary.json`. | After warmup phase. |
-| `intervalMetrics` (interval) | Tracks per-sampling-window values; used for `timeseries.csv` percentiles. | After every row is written. |
+| `intervalMetrics` (interval) | Tracks per-sampling-window values; used for `timeseries.csv` percentiles. | Atomically with each interval snapshot. |
 
-Using a per-interval histogram guarantees that `p99` in row *N* of the CSV reflects
-only requests completed in that specific second, not a diluted value across the whole
-run. The cumulative histogram in `hdr.hlog` represents the entire steady-state phase.
+Per-interval percentiles describe completions recorded in that sampling window,
+not the cumulative run. Sampling windows need not be exactly one second. The
+final `hdr.hlog` is exported from the same captured histogram as `summary.json`.
+Collector snapshots synchronize with recording and reset, but the two collectors
+are sampled separately, so a row's counters and percentiles can straddle slightly
+different boundaries. Snapshot copying pauses metric recording briefly and its
+overhead has not been quantified.
 
 The sampling interval is controlled by `metricsIntervalSeconds` (default: **1 second**).
 
@@ -123,8 +127,8 @@ Source: `BenchmarkRunner.java`, lines 80–133.
 
 ### timeseries.csv
 
-Written in real-time during the **steady-state phase only** (warmup and cooldown
-are excluded).
+Written in real time while the scheduler runs, including potentially during
+warmup and cooldown. Rows do not currently identify the phase.
 
 | Column | Unit | Source |
 |--------|------|--------|
@@ -138,8 +142,8 @@ are excluded).
 | `p999_ms` | ms | HdrHistogram p99.9 — **interval only** |
 | `max_ms` | ms | HdrHistogram max — **interval only** |
 
-> Percentiles are derived from the **per-interval histogram** that is reset after
-> every row. This prevents percentiles from converging toward a run-average over
+> Percentiles are derived from the **per-interval histogram** captured and reset
+> together before writing each row. This prevents percentiles from converging toward a run-average over
 > time and allows transient spikes to be visible.
 
 File size: ≈ 100–150 bytes/row → ≈ 60–90 KB for a 600 s run per instance.
@@ -149,8 +153,9 @@ File size: ≈ 100–150 bytes/row → ≈ 60–90 KB for a 600 s run per instan
 ### summary.json
 
 Written once at the end of each `bench run` invocation. Contains the aggregate
-view of the entire steady-state phase (warmup excluded, cooldown included up to
-the moment the load generator is stopped).
+view after warmup reset through the moment the load generator is stopped,
+including drain time but excluding cooldown. Operations crossing the warmup
+boundary are not attributed exactly.
 
 Key fields:
 
@@ -201,8 +206,9 @@ Source: `SummaryWriter.java`, `MetricsSnapshot.java`.
 
 ### hdr.hlog
 
-An HdrHistogram log file covering the entire steady-state phase. Values are stored
-in **microseconds** (1 µs resolution, 3 significant digits).
+An HdrHistogram log file from the final post-warmup snapshot, including drain
+time and subject to the phase-boundary limitations below. Values are stored in
+**microseconds** (1 µs resolution, 3 significant digits).
 
 The file can be analysed offline with standard HdrHistogram tooling:
 
@@ -532,7 +538,7 @@ Source: `HistogramAggregator.java`, `ansible/scripts/generate_report.sh`.
 | 2 | **No cross-replica clock synchronisation.** Each bench JVM uses its own `System.currentTimeMillis()` for `timestamp_iso`. Merging timeseries from different machines assumes clocks are within NTP-synchronised bounds (≤ 10 ms drift). | Timeseries from LG-1 and LG-2 may have small timestamp offsets. |
 | 3 | **`appRssMedian` schema field is not populated and misleading for OJP.** Java holds memory from the OS after GC; OS RSS overstates live heap. The field is retained in the schema for non-JVM SUTs. For OJP, use `heap_used_mb` from the `jstat` side-car CSV (§5). | RSS would have been 2–5× the actual live heap for OJP. |
 | 4 | **OJP server-side pool occupancy and queue depth not yet collected.** These require OJP to expose a management API or JMX MBean. | Cannot directly observe server-side back-pressure without OJP instrumentation. |
-| 5 | **HDR histogram highest trackable value is 60 s.** Latencies above 60,000 ms are clamped to the max bucket. | Extremely high tail values during catastrophic saturation are reported as 60,000 ms instead of their true value. |
+| 5 | **HDR histogram highest trackable value is 600 s.** Latencies above 600,000 ms are clamped to the max bucket. | Extremely high tail values during catastrophic saturation are reported at the configured maximum instead of their true value. |
 
 See [TECHNICAL_ANALYSIS.md](TECHNICAL_ANALYSIS.md) for the full 30-question
 correctness analysis of the load model and measurement methodology.

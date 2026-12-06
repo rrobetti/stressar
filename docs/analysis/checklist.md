@@ -14,7 +14,8 @@
 - [x] Merge replica histograms in the CLI aggregation path, reject incomplete inputs, and summarize repetitions separately.
 - [x] Use concurrent data structures for latency samples and error-type recording.
 - [x] Merge replica histograms and exact error counts in the Ansible report rather than averaging percentiles.
-- [ ] Address atomic snapshots, resets and phase-boundary attribution.
+- [x] Make individual collector snapshots and interval snapshot/reset atomic; export the histogram captured with the final summary.
+- [ ] Address phase-boundary attribution and synchronization between cumulative and interval collectors.
 - [ ] Machine SSH credential storage, password authentication, permission discovery and reservations.
 - [x] Expose a read-only catalogue of component type names through the API and UI, extensible by explicitly trusted metadata providers.
 - [x] Persist basic environment definitions, component-to-machine assignments and directed links; prevent deletion of referenced machines.
