@@ -33,7 +33,7 @@ class SqlWorkloadControllerTest {
     private static final String DOCUMENT = """
             {"schemaVersion":1,"name":"lookup","queryTimeoutSeconds":5,
              "statements":[{"name":"find","sql":"SELECT ?, ?","parameters":[
-               {"type":"LONG","value":9223372036854775807},{"type":"NULL"}]}]}
+               {"type":"LONG_UNIFORM","min":-9223372036854775808,"max":9223372036854775807},{"type":"NULL"}]}]}
             """;
 
     private String create(String body) throws Exception {
@@ -49,7 +49,8 @@ class SqlWorkloadControllerTest {
         String id = create(DOCUMENT);
         String saved = mvc.perform(get("/api/sql-workloads/" + id).with(httpBasic("admin", "test-password-123")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertEquals(Long.MAX_VALUE, json.readTree(saved).at("/statements/0/parameters/0/value").longValue());
+        assertEquals(Long.MAX_VALUE, json.readTree(saved).at("/statements/0/parameters/0/max").longValue());
+        assertEquals(Long.MIN_VALUE, json.readTree(saved).at("/statements/0/parameters/0/min").longValue());
         String yaml = mvc.perform(get("/api/sql-workloads/" + id + "/yaml").with(httpBasic("admin", "test-password-123")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String roundtrip = mvc.perform(post("/api/sql-workloads/validate").with(httpBasic("admin", "test-password-123"))
@@ -60,7 +61,7 @@ class SqlWorkloadControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content(DOCUMENT.replace("lookup", "updated")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("updated"));
         mvc.perform(put("/api/sql-workloads/" + id).with(httpBasic("admin", "test-password-123")).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content(DOCUMENT.replace("\"type\":\"LONG\"", "\"type\":\"UNSUPPORTED\"")))
+                        .contentType(MediaType.APPLICATION_JSON).content(DOCUMENT.replace("\"type\":\"LONG_UNIFORM\"", "\"type\":\"UNSUPPORTED\"")))
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/sql-workloads/" + id).with(httpBasic("admin", "test-password-123")))
                 .andExpect(jsonPath("$.name").value("updated"));
@@ -78,7 +79,7 @@ class SqlWorkloadControllerTest {
                 DOCUMENT.replace("\"schemaVersion\":1", "\"schemaVersion\":1,\"schemaVersion\":1"),
                 DOCUMENT.replace("\"name\":\"lookup\"", "\"password\":\"secret\",\"name\":\"lookup\""),
                 DOCUMENT.replace("9223372036854775807", "9223372036854775808"),
-                DOCUMENT.replace("\"type\":\"LONG\"", "\"type\":\"DECIMAL\""),
+                DOCUMENT.replace("\"type\":\"LONG_UNIFORM\"", "\"type\":\"DECIMAL\""),
                 DOCUMENT.replace("\"sql\":\"SELECT ?, ?\"", "\"sql\":\"SELECT ?, ?\",\"script\":\"echo bad\""),
                 "schemaVersion: 1\nname: &alias [x]\nstatements: *alias\n"
         }) {

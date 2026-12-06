@@ -23,7 +23,7 @@ public class WorkloadFactory {
         switch (type) {
             case CUSTOM_SQL:
                 config.requireCustomSqlApproval();
-                return new SqlWorkload(connectionProvider, workloadConfig.getSql());
+                return new SqlWorkload(connectionProvider, workloadConfig.getSql(), seed);
             case W1_READ_ONLY:
                 return new ReadOnlyWorkload(connectionProvider, seed, 
                     numAccounts, numItems, useZipf, zipfAlpha, 

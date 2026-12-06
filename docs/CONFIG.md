@@ -660,8 +660,8 @@ reported with the original error. Database-specific DDL, transaction-control
 SQL, stored procedures and external side effects may not be transactional. A
 failed commit can have an unknown outcome and is not retried by this workload.
 The load generator can still schedule subsequent operations with the same
-fixed parameters, so those operations may repeat an effect after an unknown
-outcome.
+statements and potentially the same parameters, so those operations may
+repeat an effect after an unknown outcome.
 
 SQL is executable code: review the configuration and the target database before
 running it. `bench run`, `sweep` and `overload` require the explicit
@@ -678,6 +678,7 @@ workload:
   warmupSeconds: 0
   durationSeconds: 30
   cooldownSeconds: 0
+  seed: 42
   sql:
     name: lookup
     queryTimeoutSeconds: 5
@@ -685,14 +686,20 @@ workload:
       - name: find-account
         sql: "SELECT id FROM accounts WHERE id = ?"
         parameters:
-          - {type: LONG, value: 1}
+          - {type: LONG_UNIFORM, min: 1, max: 10000}
 ```
 
 `name` and each statement name must be nonempty; statement names must be
 unique. One to 100 statements are allowed, with up to 256 ordered parameters
 per statement. Supported literal types are `STRING`, `LONG`, `DECIMAL`
 (a quoted decimal string), `BOOLEAN`, and `'NULL'` (quote it in YAML; omit its
-value). Parameters are passed to JDBC setters, not interpolated into SQL.
+value). `LONG_UNIFORM` uses inclusive signed 64-bit `min` and `max` instead of
+`value`, drawing a fresh value for each parameter binding. It uses
+`workload.seed` (default 42); a single-worker run with the same sequence of
+operations reproduces the draws, but concurrent scheduling can change their
+assignment to operations. Draws synchronize on the workload instance; the
+performance impact at high concurrency has not been measured. Parameters are passed to JDBC setters, not
+interpolated into SQL.
 `NULL` uses JDBC `setObject(index, null)` and may require an explicit SQL cast
 depending on the driver. Result-set rows are advanced and discarded without
 materializing their column values. The
@@ -700,8 +707,8 @@ optional `queryTimeoutSeconds` (1–86400) is passed to the JDBC driver per
 statement; enforcement is driver-dependent and it does not bound connection
 acquisition, commit or rollback.
 
-These are fixed parameters, not generated values, variable capture, conditional
-steps or per-statement metrics. The controller stores and imports/exports
+Only uniform integer generation is supported; variable capture, conditional
+steps and per-statement metrics are not. The controller stores and imports/exports
 versioned definitions but cannot execute them or attach them to plans. To use
 a controller export with the CLI, copy the definition under `workload.sql` and
 provide the rest of the benchmark configuration and explicit approval. Remote

@@ -10,10 +10,23 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Trusted SQL statements and literal JDBC parameters for one transaction.
+ * Trusted SQL statements and JDBC parameter definitions for one transaction.
  */
 public final class SqlWorkloadConfig {
-    public enum ParameterType { STRING, LONG, DECIMAL, BOOLEAN, NULL }
+    public enum ParameterType { STRING, LONG, LONG_UNIFORM, DECIMAL, BOOLEAN, NULL }
+
+    public static final class LongRange {
+        private final long min;
+        private final long max;
+
+        private LongRange(long min, long max) {
+            this.min = min;
+            this.max = max;
+        }
+
+        public long getMin() { return min; }
+        public long getMax() { return max; }
+    }
 
     public static final class Parameter {
         private final ParameterType type;
@@ -96,7 +109,7 @@ public final class SqlWorkloadConfig {
 
     private static Parameter parameter(Object input) {
         Map<?, ?> parameter = map(input, "parameter");
-        keys(parameter, "parameter", "type", "value");
+        keys(parameter, "parameter", "type", "value", "min", "max");
         String typeName = label(parameter.get("type"), "parameter.type", 20);
         ParameterType type;
         try {
@@ -104,6 +117,16 @@ public final class SqlWorkloadConfig {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("Unsupported SQL parameter type: " + typeName, e);
         }
+        if (type == ParameterType.LONG_UNIFORM) {
+            if (parameter.containsKey("value"))
+                throw new IllegalArgumentException("LONG_UNIFORM accepts min and max, not value");
+            long min = integer(parameter.get("min"), "LONG_UNIFORM min");
+            long max = integer(parameter.get("max"), "LONG_UNIFORM max");
+            if (min > max) throw new IllegalArgumentException("LONG_UNIFORM min must not exceed max");
+            return new Parameter(type, new LongRange(min, max));
+        }
+        if (parameter.containsKey("min") || parameter.containsKey("max"))
+            throw new IllegalArgumentException("Only LONG_UNIFORM accepts min and max");
         Object raw = parameter.get("value");
         Object value;
         switch (type) {

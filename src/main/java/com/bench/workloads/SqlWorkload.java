@@ -9,16 +9,19 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Objects;
+import java.util.SplittableRandom;
 
 /**
  * Executes a trusted, fixed sequence of prepared statements as one operation.
  */
 final class SqlWorkload extends Workload {
     private final SqlWorkloadConfig config;
+    private final SplittableRandom parameterRandom;
 
-    SqlWorkload(ConnectionProvider provider, SqlWorkloadConfig config) {
+    SqlWorkload(ConnectionProvider provider, SqlWorkloadConfig config, long seed) {
         super(provider, 0, 0, 0, false, 1);
         this.config = Objects.requireNonNull(config, "CUSTOM_SQL requires workload.sql");
+        this.parameterRandom = new SplittableRandom(seed);
     }
 
     @Override
@@ -65,14 +68,39 @@ final class SqlWorkload extends Workload {
         }
     }
 
-    private static void bind(PreparedStatement statement, int index, SqlWorkloadConfig.Parameter parameter) throws SQLException {
+    private void bind(PreparedStatement statement, int index, SqlWorkloadConfig.Parameter parameter) throws SQLException {
         switch (parameter.getType()) {
             case STRING: statement.setString(index, (String) parameter.getValue()); break;
             case LONG: statement.setLong(index, (Long) parameter.getValue()); break;
+            case LONG_UNIFORM:
+                SqlWorkloadConfig.LongRange range = (SqlWorkloadConfig.LongRange) parameter.getValue();
+                statement.setLong(index, uniformLong(range.getMin(), range.getMax()));
+                break;
             case DECIMAL: statement.setBigDecimal(index, (BigDecimal) parameter.getValue()); break;
             case BOOLEAN: statement.setBoolean(index, (Boolean) parameter.getValue()); break;
             case NULL: statement.setObject(index, null); break;
             default: throw new IllegalStateException("Unhandled parameter type");
         }
+    }
+
+    private synchronized long uniformLong(long min, long max) {
+        long bound = max - min + 1;
+        if (bound > 0) {
+            long mask = bound - 1;
+            long bits = parameterRandom.nextLong() >>> 1;
+            if ((bound & mask) == 0) return min + (bits & mask);
+            long value = bits % bound;
+            while (bits - value + mask < 0) {
+                bits = parameterRandom.nextLong() >>> 1;
+                value = bits % bound;
+            }
+            return min + value;
+        }
+        // Inclusive ranges wider than Long.MAX_VALUE cannot be represented as a positive bound.
+        long value;
+        do {
+            value = parameterRandom.nextLong();
+        } while (value < min || value > max);
+        return value;
     }
 }
