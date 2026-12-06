@@ -33,6 +33,27 @@ $(function () {
                         .done(function () { $('#notice').text('SSH connection succeeded for ' + machine.name).removeClass('d-none'); })
                         .fail(showError).always(function () { button.prop('disabled', false); });
                 }).appendTo(actions);
+                $('<button type="button" class="btn btn-sm btn-outline-info me-1">Discover</button>').on('click', function () {
+                    const button = $(this).prop('disabled', true);
+                    error.addClass('d-none');
+                    $('#notice, #discovery').addClass('d-none');
+                    $.ajax({url: '/api/machines/' + machine.id + '/discovery', method: 'POST',
+                        headers: {[csrf.headerName]: csrf.token}})
+                        .done(function (result) {
+                            const fields = [['OS', 'os'], ['Kernel', 'kernel'], ['Architecture', 'architecture'],
+                                ['CPU cores', 'cpuCores'], ['Total memory (KiB)', 'totalMemoryKiB'],
+                                ['Available memory (KiB)', 'availableMemoryKiB'], ['Root disk total (KiB)', 'diskTotalKiB'],
+                                ['Root disk available (KiB)', 'diskAvailableKiB'], ['Interfaces', 'networkInterfaces'],
+                                ['Java', 'java'], ['Docker', 'docker'], ['Time synchronized', 'timeSynchronized']];
+                            $('#discovery-title').text('Discovery: ' + machine.name);
+                            const details = $('#discovery-details').empty();
+                            fields.forEach(function (field) {
+                                details.append($('<dt class="col-sm-4">').text(field[0]));
+                                details.append($('<dd class="col-sm-8">').text(result[field[1]]));
+                            });
+                            $('#discovery').removeClass('d-none');
+                        }).fail(showError).always(function () { button.prop('disabled', false); });
+                }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-primary me-1">Edit</button>').on('click', function () {
                     editing = machine.id;
                     $('#name').val(machine.name);

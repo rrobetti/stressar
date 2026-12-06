@@ -26,7 +26,7 @@ Machine name, host, port, SSH username, labels and groups are stored. Labels
 and groups are non-secret simple identifiers (up to 32 entries each, 64
 characters per entry); do not put credentials in them. Existing databases gain
 empty metadata columns on startup. Formal versioned database migrations,
-credential entry, discovery, reservation and provisioning are not implemented.
+credential entry, persistent discovery history, reservation and provisioning are not implemented.
 
 The UI supports creation, editing, cloning and removal of machine definitions.
 The same functionality is exposed via authenticated `GET` and `POST`
@@ -44,13 +44,24 @@ must be installed and the host key must already be trusted in that account's
 `~/.ssh/known_hosts` (including `[host]:port` for nonstandard ports). Verify host
 keys out of band before adding them. The controller does not add or replace
 host keys. It ignores SSH configuration files, disables interactive/password
-authentication, forwarding and system-wide known hosts, and runs only
-`/bin/true` remotely. Checks have a 15-second deadline and at most four run
+authentication, forwarding and system-wide known hosts. Connectivity checks run
+only `/bin/true` remotely. Checks have a 15-second deadline and at most four run
 concurrently. Failure reports deliberately do not expose raw SSH output; check
 the network, known host key and controller identity on failure. A successful
 check does not verify sudo, availability reservations or provisioning.
 The controller logs the actor, machine ID and outcome; a durable audit facility
 is not yet implemented. Check targets carefully before initiating a connection.
+
+The **Discover** action and authenticated, CSRF-protected
+`POST /api/machines/{id}/discovery` use the same SSH restrictions and run a
+fixed read-only Linux probe without sudo. It reports OS, kernel, architecture,
+online CPU cores, memory, root filesystem capacity, interface names, Java and
+Docker versions, and the OS-reported time synchronization state. Values that
+cannot be obtained are explicitly `unavailable`; clock state is not a measured
+offset, and Docker version does not prove daemon availability. Output is bounded
+and validated. Discovery is on demand and is not saved or used for reservations.
+It does not check privileges, all disks, addresses, installed databases or
+other software, and has not been validated against remote infrastructure.
 
 The test plans page supports editing workload group weights and ordering warmup
 and load steps, plus importing and exporting the restricted version 1 format.

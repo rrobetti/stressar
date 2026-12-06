@@ -9,6 +9,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.UUID;
+import java.util.Map;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -52,6 +53,17 @@ class MachineControllerTest {
                         .with(httpBasic("admin", "test-password-123")).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONNECTED"));
         org.mockito.Mockito.verify(ssh).test(org.mockito.ArgumentMatchers.argThat(machineValue ->
+                machineValue.id().equals(UUID.fromString(id))));
+        org.mockito.Mockito.when(ssh.discover(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Map.of("os", "Ubuntu", "cpuCores", "8"));
+        mvc.perform(post("/api/machines/" + id + "/discovery")
+                        .with(httpBasic("admin", "test-password-123")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.os").value("Ubuntu"))
+                .andExpect(jsonPath("$.cpuCores").value("8"));
+        mvc.perform(post("/api/machines/" + id + "/discovery")
+                        .with(httpBasic("admin", "test-password-123")))
+                .andExpect(status().isForbidden());
+        org.mockito.Mockito.verify(ssh).discover(org.mockito.ArgumentMatchers.argThat(machineValue ->
                 machineValue.id().equals(UUID.fromString(id))));
         mvc.perform(get("/api/machines").with(httpBasic("admin", "test-password-123")))
                 .andExpect(status().isOk()).andExpect(content().string(containsString(id)));

@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -16,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class SshConnectivityTesterTest {
     @TempDir Path temp;
@@ -72,6 +74,51 @@ class SshConnectivityTesterTest {
         } finally {
             executor.shutdownNow();
         }
+
+    }
+
+    @Test
+    void discoversLocalHostThroughFixedRemoteCommand() throws Exception {
+        Path executable = script("for last do :; done\nexec /bin/sh -c \"$last\"\n");
+        SshConnectivityTester tester = new SshConnectivityTester(executable.toString(), Duration.ofSeconds(5), 1);
+        Map<String, String> result = tester.discover(machine("host", "bench", 22));
+        assertEquals(12, result.size());
+        assertTrue(Long.parseLong(result.get("cpuCores")) > 0);
+        assertTrue(Long.parseLong(result.get("totalMemoryKiB")) > 0);
+        assertTrue(!result.get("architecture").isBlank());
+    }
+
+    @Test
+    void javaDiscoveryDoesNotReturnJavaToolOptions() throws Exception {
+        Path java = temp.resolve("java");
+        Files.writeString(java, "#!/bin/sh\nprintf '%s\\n' 'Picked up JAVA_TOOL_OPTIONS: -Dpassword=secret' "
+                + "'openjdk version \"21.0.1\" 2023-10-17' >&2\n");
+        assertTrue(java.toFile().setExecutable(true));
+        Path executable = script("PATH='" + temp + "':$PATH\nexport PATH\nfor last do :; done\n"
+                + "exec /bin/sh -c \"$last\"\n");
+        SshConnectivityTester tester = new SshConnectivityTester(executable.toString(), Duration.ofSeconds(5), 1);
+        assertEquals("21.0.1", tester.discover(machine("host", "bench", 22)).get("java"));
+    }
+
+    @Test
+    void rejectsMalformedAndOversizedDiscoveryResponses() throws Exception {
+        Path invalid = script("printf 'unexpected\\tvalue\\n'\n");
+        SshConnectivityTester tester = new SshConnectivityTester(invalid.toString(), Duration.ofSeconds(2), 1);
+        assertEquals(HttpStatus.BAD_GATEWAY, assertThrows(ResponseStatusException.class,
+                () -> tester.discover(machine("host", "bench", 22))).getStatusCode());
+        Path large = script("head -c 65537 /dev/zero\n");
+        SshConnectivityTester oversized = new SshConnectivityTester(large.toString(), Duration.ofSeconds(2), 1);
+        assertEquals(HttpStatus.BAD_GATEWAY, assertThrows(ResponseStatusException.class,
+                () -> oversized.discover(machine("host", "bench", 22))).getStatusCode());
+    }
+
+    @Test
+    void discoveryDeadlineIncludesReadingOutput() throws Exception {
+        Path executable = script("sleep 3 &\nexit 0\n");
+        SshConnectivityTester tester = new SshConnectivityTester(executable.toString(), Duration.ofMillis(200), 1);
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () ->
+                assertEquals(HttpStatus.GATEWAY_TIMEOUT, assertThrows(ResponseStatusException.class,
+                        () -> tester.discover(machine("host", "bench", 22))).getStatusCode()));
     }
 
     private Path script(String body) throws Exception {

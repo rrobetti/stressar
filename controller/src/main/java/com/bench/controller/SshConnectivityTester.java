@@ -7,9 +7,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.charset.CharacterCodingException;
+import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Service
 class SshConnectivityTester {
@@ -29,6 +36,15 @@ class SshConnectivityTester {
     }
 
     void test(MachineController.Machine machine) {
+        run(machine, "/bin/true", false);
+    }
+
+    Map<String, String> discover(MachineController.Machine machine) {
+        String command = "/bin/sh -c '" + MachineDiscovery.SCRIPT.replace("'", "'\\''") + "'";
+        return MachineDiscovery.parse(run(machine, command, true));
+    }
+
+    private String run(MachineController.Machine machine, String command, boolean captureOutput) {
         if (!machine.host().matches(MachineController.HOST_PATTERN)
                 || !machine.sshUsername().matches(MachineController.USER_PATTERN)
                 || machine.sshPort() < 1 || machine.sshPort() > 65535) {
@@ -38,6 +54,7 @@ class SshConnectivityTester {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many SSH checks are running");
         }
         Process process = null;
+        FutureTask<byte[]> output = null;
         try {
             process = new ProcessBuilder(executable, "-F", "/dev/null", "-T",
                     "-o", "BatchMode=yes",
@@ -52,23 +69,45 @@ class SshConnectivityTester {
                     "-o", "ConnectionAttempts=1",
                     "-p", Integer.toString(machine.sshPort()),
                     "-l", machine.sshUsername(),
-                    "--", machine.host(), "/bin/true")
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    "--", machine.host(), command)
+                    .redirectOutput(captureOutput ? ProcessBuilder.Redirect.PIPE : ProcessBuilder.Redirect.DISCARD)
                     .redirectError(ProcessBuilder.Redirect.DISCARD)
                     .start();
             process.getOutputStream().close();
+            long deadline = System.nanoTime() + timeout.toNanos();
+            if (captureOutput) {
+                Process running = process;
+                output = new FutureTask<>(() -> running.getInputStream().readNBytes(65537));
+                Thread.ofVirtual().start(output);
+            }
             if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "SSH check timed out");
             }
             if (process.exitValue() != 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                        "SSH check failed; verify network access, known host key, controller SSH identity and /bin/true");
+                        "SSH operation failed; verify network access, known host key and controller SSH identity");
             }
+            if (output != null) {
+                byte[] bytes = output.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                if (bytes.length > 65536) {
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "SSH discovery response too large");
+                }
+                try {
+                    return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+                } catch (CharacterCodingException e) {
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid SSH discovery encoding", e);
+                }
+            }
+            return "";
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Unable to start SSH client", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "SSH check interrupted", e);
+        } catch (TimeoutException e) {
+            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "SSH discovery timed out", e);
+        } catch (ExecutionException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Unable to read SSH discovery response", e);
         } finally {
             if (process != null && process.isAlive()) {
                 process.destroyForcibly();
@@ -79,6 +118,14 @@ class SshConnectivityTester {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     logger.warn("Interrupted while waiting for SSH process to terminate");
+                }
+            }
+            if (output != null && !output.isDone()) {
+                output.cancel(true);
+                try {
+                    process.getInputStream().close();
+                } catch (IOException e) {
+                    logger.warn("Unable to close SSH output stream", e);
                 }
             }
             slots.release();

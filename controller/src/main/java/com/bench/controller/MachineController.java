@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.sql.SQLException;
 
@@ -88,6 +89,20 @@ class MachineController {
             throw e;
         }
         return new ConnectivityResult("CONNECTED");
+    }
+
+    @PostMapping("/{id}/discovery")
+    Map<String, String> discover(@PathVariable UUID id) {
+        Machine target = find(id);
+        String actor = SecurityContextHolder.getContext().getAuthentication().getName();
+        try {
+            Map<String, String> result = ssh.discover(target);
+            logger.info("SSH discovery actor={} machine={} outcome=completed", actor, id);
+            return result;
+        } catch (ResponseStatusException e) {
+            logger.warn("SSH discovery actor={} machine={} status={}", actor, id, e.getStatusCode());
+            throw e;
+        }
     }
 
     @PutMapping("/{id}")
