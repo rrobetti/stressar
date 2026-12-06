@@ -5,6 +5,7 @@ $(function () {
     let types = [];
     let imported = null;
     let importGeneration = 0;
+    let previewGeneration = 0;
     let topologyTimer;
     const topology = window.echarts ? window.echarts.init(document.getElementById('topology')) : null;
 
@@ -141,6 +142,20 @@ $(function () {
                 }
                 $('<button type="button" class="btn btn-sm btn-outline-primary me-1">Edit</button>').on('click', function () { load(false); }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-secondary me-1">Clone</button>').on('click', function () { load(true); }).appendTo(actions);
+                $('<button type="button" class="btn btn-sm btn-outline-secondary me-1">Ansible preview</button>').on('click', function () {
+                    const generation = ++previewGeneration;
+                    $('#error, #inventory-preview').addClass('d-none');
+                    $.getJSON('/api/environments/' + environment.id + '/ansible-inventory-preview').done(function (preview) {
+                        if (generation !== previewGeneration) return;
+                        $('#inventory-preview-title').text('Ansible inventory preview: ' + environment.name);
+                        const warnings = $('#inventory-preview-warnings').empty();
+                        preview.warnings.forEach(warning => warnings.append($('<li>').text(warning)));
+                        preview.unsupportedComponents.forEach(component =>
+                            warnings.append($('<li>').text('Omitted: ' + component.id + ' (' + component.type + ')')));
+                        $('#inventory-preview-content').text(JSON.stringify(preview.inventory, null, 2));
+                        $('#inventory-preview').removeClass('d-none');
+                    }).fail(function (xhr) { if (generation === previewGeneration) showError(xhr); });
+                }).appendTo(actions);
                 $('<a class="btn btn-sm btn-outline-secondary me-1">JSON</a>')
                     .attr({href: '/api/environments/' + environment.id + '/portable', download: 'environment.json'}).appendTo(actions);
                 $('<a class="btn btn-sm btn-outline-secondary me-1">YAML</a>')

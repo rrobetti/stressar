@@ -12,6 +12,14 @@
   <nav class="mb-3"><a href="/">Machine inventory</a> · <a href="/plans.html">Test plans</a> · <a href="/components.html">Component catalogue</a></nav>
   <p class="text-body-secondary">Define component assignments and directed links. These definitions do not provision software, check compatibility, or execute experiments. Portable exports replace machine IDs with roles. Do not enter credentials or secrets in any text fields.</p>
   <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <section id="inventory-preview" class="card mb-4 d-none" aria-live="polite">
+    <div class="card-body">
+      <h2 class="h5" id="inventory-preview-title">Ansible inventory preview</h2>
+      <p>Review only. This is not a provisioning plan and is not guaranteed safe or complete.</p>
+      <ul id="inventory-preview-warnings"></ul>
+      <pre id="inventory-preview-content" class="bg-body-tertiary p-3 overflow-auto"></pre>
+    </div>
+  </section>
   <div class="table-responsive">
     <table class="table table-striped">
       <thead><tr><th>Name</th><th>Components</th><th>Actions</th></tr></thead>

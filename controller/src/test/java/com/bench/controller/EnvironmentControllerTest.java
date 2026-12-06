@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -123,9 +124,57 @@ class EnvironmentControllerTest {
     @Test
     void requiresAuthenticationAndCsrf() throws Exception {
         mvc.perform(get("/api/environments")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/environments/" + UUID.randomUUID() + "/ansible-inventory-preview"))
+                .andExpect(status().isUnauthorized());
         mvc.perform(post("/api/environments").with(httpBasic("admin", "test-password-123"))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void previewsMappedAnsibleGroupsWithoutClaimingUnsupportedComponents() throws Exception {
+        UUID machine = machine();
+        String body = """
+                {"schemaVersion":1,"name":"zzz-inventory-preview","components":[
+                  {"id":"db","type":"postgresql","machineId":"%s","version":"16"},
+                  {"id":"db2","type":"postgresql","machineId":"%s"},
+                  {"id":"load","type":"stressar","machineId":"%s"},
+                  {"id":"proxy","type":"open-j-proxy","machineId":"%s"},
+                  {"id":"pool","type":"pgbouncer","machineId":"%s"},
+                  {"id":"lb","type":"haproxy","machineId":"%s"},
+                  {"id":"monitor","type":"prometheus","machineId":"%s"}],"links":[]}
+                """.formatted(machine, machine, machine, machine, machine, machine, machine);
+        String id = create(body);
+        try {
+            String result = mvc.perform(get("/api/environments/" + id + "/ansible-inventory-preview")
+                            .with(httpBasic("admin", "test-password-123")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.unsupportedComponents[0].id").value("monitor"))
+                    .andExpect(jsonPath("$.unsupportedComponents[0].type").value("prometheus"))
+                    .andReturn().getResponse().getContentAsString();
+            var preview = json.readTree(result);
+            String alias = "machine_" + machine.toString().replace("-", "");
+            var children = preview.path("inventory").path("all").path("children");
+            assertEquals(5, children.size());
+            assertEquals(1, children.path("db").path("hosts").size());
+            assertEquals("localhost", children.path("db").path("hosts").path(alias).path("ansible_host").asText());
+            assertEquals(22, children.path("db").path("hosts").path(alias).path("ansible_port").asInt());
+            assertEquals("bench", children.path("loadgen").path("hosts").path(alias).path("ansible_user").asText());
+            assertEquals("localhost", children.path("ojp").path("hosts").path(alias).path("ansible_host").asText());
+            assertEquals("localhost", children.path("pgbouncer").path("hosts").path(alias).path("ansible_host").asText());
+            assertEquals("localhost", children.path("haproxy").path("hosts").path(alias).path("ansible_host").asText());
+            assertFalse(result.contains("ansible_password"));
+            assertFalse(result.contains("pg_version"));
+            assertTrue(result.contains("Component versions are informational"));
+            assertTrue(result.contains("Multiple components of the same type"));
+            assertTrue(result.contains("Unsupported components are omitted"));
+        } finally {
+            mvc.perform(delete("/api/environments/" + id).with(httpBasic("admin", "test-password-123")).with(csrf()))
+                    .andExpect(status().isNoContent());
+        }
+        mvc.perform(get("/api/environments/" + UUID.randomUUID() + "/ansible-inventory-preview")
+                        .with(httpBasic("admin", "test-password-123")))
+                .andExpect(status().isNotFound());
     }
 
     @Test

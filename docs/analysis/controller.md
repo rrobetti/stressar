@@ -79,6 +79,25 @@ used to determine reservation status.
 It does not check privileges, all disks, addresses, installed databases or
 other software, and has not been validated against remote infrastructure.
 
+The environment page and authenticated
+`GET /api/environments/{id}/ansible-inventory-preview` provide a read-only
+mapping of supported assignments to the legacy Ansible groups: PostgreSQL to
+`db`, Open J Proxy to `ojp`, PgBouncer to `pgbouncer`, HAProxy to `haproxy`, and
+STRESSAR to `loadgen`. Machine UUIDs become inventory aliases and SSH targets
+become host variables. A machine may appear in multiple groups; repeated
+components in the same group on a machine collapse to one host. The response
+lists omitted component types and warnings explicitly.
+
+This is a snapshot for inspection, not a provisioning plan or a guarantee of
+safety. It does not check reservations or duplicate physical targets. It does
+not generate a `control` group, credentials, component versions,
+configuration, topology links, sudo settings or host-key policy; targets may
+change after the preview. It does not validate compatibility, connectivity or
+the safety of the existing playbooks. In particular, the legacy `init-db` tasks
+can drop a database. Review every target, variable, playbook and host-key policy
+independently before using any part of the preview. Controller-managed Ansible
+execution and provisioning are not implemented.
+
 The inventory page supports manual reservations. The authenticated API lists
 them with `GET /api/machine-reservations`, creates one with
 `POST /api/machines/{id}/reservations` and JSON `{"purpose":"..."}`, and

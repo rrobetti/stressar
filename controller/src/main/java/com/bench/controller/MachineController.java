@@ -172,7 +172,7 @@ class MachineController {
         return ResponseEntity.noContent().build();
     }
 
-    private Machine find(UUID id) {
+    Machine find(UUID id) {
         List<Machine> matches = db.query("SELECT " + FIELDS + " FROM machines WHERE id = ?", machineMapper(), id);
         if (matches.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine not found");
