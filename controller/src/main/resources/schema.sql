@@ -22,3 +22,16 @@ CREATE TABLE IF NOT EXISTS plans (
     duration_seconds BIGINT NOT NULL,
     document CLOB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS environments (
+    id UUID PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    component_count INTEGER NOT NULL,
+    document CLOB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS environment_machines (
+    environment_id UUID NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    machine_id UUID NOT NULL REFERENCES machines(id),
+    PRIMARY KEY (environment_id, machine_id)
+);

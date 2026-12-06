@@ -51,4 +51,28 @@ class MachineSchemaMigrationTest {
         assertEquals("Ubuntu", new MachineDiscoveryStore(reopened, new ObjectMapper()).find(id).details().get("os"));
         reopened.execute("SHUTDOWN");
     }
+
+    @Test
+    void environmentReferencesSurviveReopeningFileDatabase() {
+        String url = "jdbc:h2:file:" + temp.resolve("environments") + ";DB_CLOSE_ON_EXIT=FALSE";
+        var db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        migration.execute(db.getDataSource());
+        UUID machine = UUID.randomUUID();
+        UUID environment = UUID.randomUUID();
+        db.update("INSERT INTO machines (id, name, host, ssh_port, ssh_username) VALUES (?, ?, ?, ?, ?)",
+                machine, "node", "host", 22, "bench");
+        db.update("INSERT INTO environments (id, name, component_count, document) VALUES (?, ?, ?, ?)",
+                environment, "environment", 1, "{\"schemaVersion\":1}");
+        db.update("INSERT INTO environment_machines (environment_id, machine_id) VALUES (?, ?)", environment, machine);
+        db.execute("SHUTDOWN");
+        var reopened = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        migration.execute(reopened.getDataSource());
+        assertEquals("{\"schemaVersion\":1}", reopened.queryForObject(
+                "SELECT document FROM environments WHERE id = ?", String.class, environment));
+        assertEquals(1, reopened.queryForObject(
+                "SELECT COUNT(*) FROM environment_machines WHERE environment_id = ? AND machine_id = ?",
+                Integer.class, environment, machine));
+        reopened.execute("SHUTDOWN");
+    }
 }

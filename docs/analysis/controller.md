@@ -80,8 +80,23 @@ The authenticated `GET /api/components` and component catalogue page expose a
 read-only list of initial component type names and categories. Trusted Java SPI
 providers may add catalogue metadata; see `component-catalogue.md`. Entries do
 not imply support for installation, configuration, lifecycle operations, version
-selection or health checks. Provisioning providers, component schemas and
-environment assignment remain to be implemented.
+validation or health checks. Provisioning providers and component schemas
+remain to be implemented.
+
+The environments page and authenticated `/api/environments` API provide basic
+create, list, read, update and delete operations for a version 1 JSON definition.
+Each definition has a name, optional description, component instances with a
+unique ID, catalogue type, local machine ID and optional informational version,
+and directed links between component IDs. Unknown fields, unknown component
+types, invalid or duplicate links, missing machines, oversized inputs and invalid
+schema versions are rejected. Saving assignments and their machine references is
+transactional, and an assigned machine cannot be deleted until it is unassigned.
+Credentials are not accepted as fields; descriptions and other text must not
+contain secrets. The version is not checked against software releases, and links
+do not establish or validate network connectivity. Machine IDs are local to the
+controller, so this is not yet a portable configuration format: import/export,
+machine-role remapping, compatibility checks, topology visualization,
+provisioning and execution are not implemented.
 
 The UI and API are a foundation, not a working benchmark orchestration platform.
 The controller cannot execute plans or verify that named groups exist.

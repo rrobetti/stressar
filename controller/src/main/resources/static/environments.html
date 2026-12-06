@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STRESSAR environments</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Environments</h1>
+  <nav class="mb-3"><a href="/">Machine inventory</a> · <a href="/plans.html">Test plans</a> · <a href="/components.html">Component catalogue</a></nav>
+  <p class="text-body-secondary">Define component assignments and directed links. These definitions do not provision software, check compatibility, or execute experiments. Machine IDs are local to this controller; portable import and export are not yet supported. Do not enter credentials.</p>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <div class="table-responsive">
+    <table class="table table-striped">
+      <thead><tr><th>Name</th><th>Components</th><th>Actions</th></tr></thead>
+      <tbody id="environments"></tbody>
+    </table>
+  </div>
+  <button type="button" class="btn btn-outline-primary mb-3" id="new">New environment</button>
+  <form id="environment-form">
+    <h2 id="editor-title">New environment</h2>
+    <div class="mb-3"><label class="form-label" for="name">Name</label><input id="name" class="form-control" maxlength="120" required></div>
+    <div class="mb-3"><label class="form-label" for="description">Description (no secrets)</label><textarea id="description" class="form-control" maxlength="4096"></textarea></div>
+    <h3>Components</h3>
+    <p>Each component ID must be unique. Versions are informational only.</p>
+    <div id="assignments"></div>
+    <button type="button" id="add-assignment" class="btn btn-outline-secondary mb-3">Add component</button>
+    <h3>Links</h3>
+    <p>Link component IDs from source to destination.</p>
+    <div id="links"></div>
+    <button type="button" id="add-link" class="btn btn-outline-secondary mb-3">Add link</button>
+    <div><button class="btn btn-primary" type="submit">Save environment</button></div>
+  </form>
+</main>
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/environments.js"></script>
+</body>
+</html>

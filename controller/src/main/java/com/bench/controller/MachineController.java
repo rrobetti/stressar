@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Size;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -139,8 +140,12 @@ class MachineController {
 
     @DeleteMapping("/{id}")
     ResponseEntity<Void> delete(@PathVariable UUID id) {
-        if (db.update("DELETE FROM machines WHERE id = ?", id) == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine not found");
+        try {
+            if (db.update("DELETE FROM machines WHERE id = ?", id) == 0) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine not found");
+            }
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Machine is assigned to an environment", e);
         }
         return ResponseEntity.noContent().build();
     }
