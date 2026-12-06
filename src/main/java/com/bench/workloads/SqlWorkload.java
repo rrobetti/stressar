@@ -45,6 +45,14 @@ final class SqlWorkload extends Workload {
                             bind(statement, index++, parameter, variables);
                         }
                         boolean result = statement.execute();
+                        Long expectedUpdateCount = definition.getExpectedUpdateCount();
+                        if (expectedUpdateCount != null) {
+                            if (result || statement.getLargeUpdateCount() != expectedUpdateCount)
+                                throw new SQLException("Statement returned an unexpected update count");
+                            if (statement.getMoreResults() || statement.getLargeUpdateCount() != -1)
+                                throw new SQLException("Statement returned additional results");
+                            continue;
+                        }
                         SqlWorkloadConfig.Capture capture = definition.getCapture();
                         if (capture != null && !result)
                             throw new SQLException("Captured statement did not return a result set");

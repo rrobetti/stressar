@@ -688,10 +688,11 @@ workload:
         parameters:
           - {type: LONG_UNIFORM, min: 1, max: 10000}
         capture: {variable: accountId, column: 1}
-      - name: check-account
-        sql: "SELECT id FROM accounts WHERE id = ?"
+      - name: touch-account
+        sql: "UPDATE accounts SET visits = visits + 1 WHERE id = ?"
         parameters:
           - {type: LONG_VARIABLE, name: accountId}
+        expectedUpdateCount: 1
 ```
 
 `name` and each statement name must be nonempty; statement names must be
@@ -719,6 +720,16 @@ out-of-range values fail the operation and trigger rollback. `LONG_VARIABLE`
 parameters can reference only variables captured by an earlier statement.
 Variable names must be unique simple identifiers and are scoped to one
 operation, including under concurrent execution.
+
+An optional `expectedUpdateCount` requires exactly one JDBC update count equal
+to the specified non-negative signed 64-bit integer and no additional results.
+An unexpected count, result set, missing count or additional result fails the
+operation and triggers rollback. It cannot be combined with `capture` on the
+same statement. The JDBC driver must support `getLargeUpdateCount()`. Drivers and databases may
+differ in whether their update count means matched or changed rows; choose
+expectations appropriate for the target.
+Older STRESSAR versions that do not recognize this field reject definitions
+containing it.
 
 Only uniform integer generation and integer result capture are supported;
 conditional steps and per-statement metrics are not. The controller stores and imports/exports

@@ -35,7 +35,8 @@ class SqlWorkloadControllerTest {
              "statements":[{"name":"find","sql":"SELECT ?, ?","parameters":[
                {"type":"LONG_UNIFORM","min":-9223372036854775808,"max":9223372036854775807},{"type":"NULL"}],
                "capture":{"variable":"id","column":1}},
-               {"name":"use","sql":"SELECT ?","parameters":[{"type":"LONG_VARIABLE","name":"id"}]}]}
+               {"name":"use","sql":"UPDATE accounts SET id = ?","parameters":[{"type":"LONG_VARIABLE","name":"id"}],
+                "expectedUpdateCount":9223372036854775807}]}
             """;
 
     private String create(String body) throws Exception {
@@ -53,6 +54,7 @@ class SqlWorkloadControllerTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertEquals(Long.MAX_VALUE, json.readTree(saved).at("/statements/0/parameters/0/max").longValue());
         assertEquals(Long.MIN_VALUE, json.readTree(saved).at("/statements/0/parameters/0/min").longValue());
+        assertEquals(Long.MAX_VALUE, json.readTree(saved).at("/statements/1/expectedUpdateCount").longValue());
         String yaml = mvc.perform(get("/api/sql-workloads/" + id + "/yaml").with(httpBasic("admin", "test-password-123")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String roundtrip = mvc.perform(post("/api/sql-workloads/validate").with(httpBasic("admin", "test-password-123"))
@@ -85,6 +87,9 @@ class SqlWorkloadControllerTest {
                 DOCUMENT.replace("\"sql\":\"SELECT ?, ?\"", "\"sql\":\"SELECT ?, ?\",\"script\":\"echo bad\""),
                 DOCUMENT.replace("\"name\":\"id\"}]", "\"name\":\"missing\"}]"),
                 DOCUMENT.replace("\"column\":1", "\"column\":0"),
+                DOCUMENT.replace("\"expectedUpdateCount\":9223372036854775807", "\"expectedUpdateCount\":-1"),
+                DOCUMENT.replace("\"expectedUpdateCount\":9223372036854775807", "\"expectedUpdateCount\":\"1\""),
+                DOCUMENT.replace("\"capture\":{\"variable\":\"id\",\"column\":1}", "\"capture\":{\"variable\":\"id\",\"column\":1},\"expectedUpdateCount\":1"),
                 "schemaVersion: 1\nname: &alias [x]\nstatements: *alias\n"
         }) {
             mvc.perform(post("/api/sql-workloads/validate").with(httpBasic("admin", "test-password-123"))

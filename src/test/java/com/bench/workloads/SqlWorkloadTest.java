@@ -15,10 +15,13 @@ import org.junit.rules.TemporaryFolder;
 import picocli.CommandLine;
 
 import javax.sql.DataSource;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -26,6 +29,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
@@ -121,9 +125,103 @@ public class SqlWorkloadTest {
     }
 
     @Test
+    public void validatesUpdateCountsAndRollsBackOnMismatchOrResultSet() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
+        ConnectionProvider provider = provider(url);
+        String prefix = "workload:\n  type: CUSTOM_SQL\n  sql:\n    name: counts\n    statements:\n"
+                + "      - {name: update, sql: 'UPDATE entries SET id = 2', expectedUpdateCount: 1}\n";
+        try (Connection anchor = provider.getConnection()) {
+            anchor.createStatement().execute("CREATE TABLE entries (id BIGINT)");
+            anchor.createStatement().execute("INSERT INTO entries VALUES (1)");
+            for (String statement : new String[] {
+                    "      - {name: check, sql: 'UPDATE entries SET id = 3 WHERE id = 99', expectedUpdateCount: 1}\n",
+                    "      - {name: check, sql: 'SELECT id FROM entries', expectedUpdateCount: 1}\n"
+            }) {
+                BenchmarkConfig config = config(prefix + statement);
+                config.setCustomSqlApproved(true);
+                assertThrows(SQLException.class, () -> WorkloadFactory.createWorkload(provider, config).execute());
+                try (ResultSet rs = anchor.createStatement().executeQuery("SELECT id FROM entries")) {
+                    assertTrue(rs.next());
+                    assertEquals(1, rs.getInt(1));
+                }
+            }
+            BenchmarkConfig config = config(prefix
+                    + "      - {name: absent, sql: 'UPDATE entries SET id = 3 WHERE id = 99', expectedUpdateCount: 0}\n");
+            config.setCustomSqlApproved(true);
+            WorkloadFactory.createWorkload(provider, config).execute();
+            try (ResultSet rs = anchor.createStatement().executeQuery("SELECT id FROM entries")) {
+                assertTrue(rs.next());
+                assertEquals(2, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    public void additionalJdbcResultsFailUpdateCountValidation() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
+        ConnectionProvider delegate = provider(url);
+        AtomicBoolean extraResultIsRows = new AtomicBoolean();
+        ConnectionProvider extraResult = new ConnectionProvider() {
+            public Connection getConnection() throws SQLException {
+                Connection connection = delegate.getConnection();
+                return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                        new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                            try {
+                                Object result = method.invoke(connection, args);
+                                if (method.getName().equals("prepareStatement") && result instanceof PreparedStatement) {
+                                    PreparedStatement statement = (PreparedStatement) result;
+                                    boolean[] advanced = {false};
+                                    return Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),
+                                            new Class<?>[] {PreparedStatement.class}, (p, m, a) -> {
+                                                if (m.getName().equals("getMoreResults") && m.getParameterCount() == 0) {
+                                                    advanced[0] = true;
+                                                    return extraResultIsRows.get();
+                                                }
+                                                if (advanced[0] && m.getName().equals("getLargeUpdateCount")) return 1L;
+                                                try {
+                                                    return m.invoke(statement, a);
+                                                } catch (InvocationTargetException e) {
+                                                    throw e.getCause();
+                                                }
+                                            });
+                                }
+                                return result;
+                            } catch (InvocationTargetException e) {
+                                throw e.getCause();
+                            }
+                        });
+            }
+            public DataSource getDataSource() { return delegate.getDataSource(); }
+            public String getModeName() { return "test"; }
+            public int getPoolSize() { return 1; }
+            public void close() {}
+        };
+        try (Connection anchor = delegate.getConnection()) {
+            anchor.createStatement().execute("CREATE TABLE entries (id BIGINT)");
+            anchor.createStatement().execute("INSERT INTO entries VALUES (1)");
+            BenchmarkConfig config = config("workload:\n  type: CUSTOM_SQL\n  sql:\n    name: counts\n"
+                    + "    statements:\n      - {name: update, sql: 'UPDATE entries SET id = 2', expectedUpdateCount: 1}\n");
+            config.setCustomSqlApproved(true);
+            for (boolean resultSet : new boolean[] {true, false}) {
+                extraResultIsRows.set(resultSet);
+                assertThrows(SQLException.class, () -> WorkloadFactory.createWorkload(extraResult, config).execute());
+                try (ResultSet rs = anchor.createStatement().executeQuery("SELECT id FROM entries")) {
+                    assertTrue(rs.next());
+                    assertEquals(1, rs.getInt(1));
+                }
+            }
+        }
+    }
+
+    @Test
     public void rejectsMalformedOrUnsupportedDefinitionsBeforeExecution() throws Exception {
         String prefix = "workload:\n  type: CUSTOM_SQL\n  sql:\n    name: test\n    statements:\n";
         for (String invalid : new String[] {
+                "      - {name: x, sql: 'UPDATE t SET x = 1', expectedUpdateCount: -1}\n",
+                "      - {name: x, sql: 'UPDATE t SET x = 1', expectedUpdateCount: 1.0}\n",
+                "      - {name: x, sql: 'UPDATE t SET x = 1', expectedUpdateCount: '1'}\n",
+                "      - {name: x, sql: 'UPDATE t SET x = 1', expectedUpdateCount: 9223372036854775808}\n",
+                "      - {name: x, sql: 'SELECT 1', expectedUpdateCount: 1, capture: {variable: id, column: 1}}\n",
                 "      - {name: x, sql: 'SELECT 1', ignored: true}\n",
                 "      - {name: x, sql: 'SELECT 1'}\n      - {name: x, sql: 'SELECT 2'}\n",
                 "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG, value: 1.5}]}\n",

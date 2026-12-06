@@ -59,18 +59,22 @@ public final class SqlWorkloadConfig {
         private final String sql;
         private final List<Parameter> parameters;
         private final Capture capture;
+        private final Long expectedUpdateCount;
 
-        private Statement(String name, String sql, List<Parameter> parameters, Capture capture) {
+        private Statement(String name, String sql, List<Parameter> parameters, Capture capture,
+                          Long expectedUpdateCount) {
             this.name = name;
             this.sql = sql;
             this.parameters = Collections.unmodifiableList(parameters);
             this.capture = capture;
+            this.expectedUpdateCount = expectedUpdateCount;
         }
 
         public String getName() { return name; }
         public String getSql() { return sql; }
         public List<Parameter> getParameters() { return parameters; }
         public Capture getCapture() { return capture; }
+        public Long getExpectedUpdateCount() { return expectedUpdateCount; }
     }
 
     private final String name;
@@ -109,7 +113,7 @@ public final class SqlWorkloadConfig {
         Set<String> variables = new HashSet<>();
         for (Object raw : (List<?>) rawStatements) {
             Map<?, ?> statement = map(raw, "statement");
-            keys(statement, "statement", "name", "sql", "parameters", "capture");
+            keys(statement, "statement", "name", "sql", "parameters", "capture", "expectedUpdateCount");
             String statementName = label(statement.get("name"), "statement.name", 120);
             if (!names.add(statementName)) throw new IllegalArgumentException("Duplicate statement name: " + statementName);
             String sql = text(statement.get("sql"), "statement.sql", 65536);
@@ -134,7 +138,16 @@ public final class SqlWorkloadConfig {
                 if (!variables.add(variable)) throw new IllegalArgumentException("Duplicate captured variable");
                 capture = new Capture(variable, (int) column);
             }
-            statements.add(new Statement(statementName, sql, parameters, capture));
+            Long expectedUpdateCount = null;
+            if (statement.containsKey("expectedUpdateCount")) {
+                long count = integer(statement.get("expectedUpdateCount"), "statement.expectedUpdateCount");
+                if (count < 0)
+                    throw new IllegalArgumentException("statement.expectedUpdateCount must be non-negative");
+                expectedUpdateCount = count;
+                if (capture != null)
+                    throw new IllegalArgumentException("A statement cannot capture a result and expect an update count");
+            }
+            statements.add(new Statement(statementName, sql, parameters, capture, expectedUpdateCount));
         }
         return new SqlWorkloadConfig(name, timeout, statements);
     }
