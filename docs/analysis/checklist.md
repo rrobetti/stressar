@@ -35,6 +35,7 @@
 - [x] Persist basic environment definitions, component-to-machine assignments and directed links; prevent deletion of referenced machines.
 - [x] Import/export basic portable environments in JSON/YAML with explicit machine-role remapping.
 - [x] Preview editor component assignments and directed links using an interactive topology chart and text alternative.
+- [x] Store basic Prometheus profiles and issue bounded instant queries through the authenticated API and UI.
 - [x] Persist and edit local experiment definitions referencing one plan and ordered environments, protecting referenced definitions from deletion.
 - [x] Capture and retain local, immutable plan/environment/inventory configuration snapshots with concurrent-edit isolation.
 - [x] Bind experiment plan groups to saved SQL definitions and capture their contents in new configuration snapshots.

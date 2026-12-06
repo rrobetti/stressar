@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STRESSAR monitoring</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <a href="/">Machine inventory</a>
+  <h1>Monitoring profiles</h1>
+  <p>Register an existing Prometheus server and run an instant PromQL query. This connects from the controller and does not install monitoring, associate metrics with machines, or record experiment history. Do not put credentials in the URL or query.</p>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <form id="profile-form" class="row g-3 mb-3">
+    <div class="col-md-3"><label for="name" class="form-label">Name</label><input id="name" class="form-control" maxlength="120" required></div>
+    <div class="col-md-6"><label for="url" class="form-label">Prometheus base URL</label><input id="url" class="form-control" maxlength="2048" type="url" required></div>
+    <div class="col-md-3 d-flex align-items-end"><button class="btn btn-primary" type="submit" disabled id="save">Save profile</button><button class="btn btn-outline-secondary ms-2" type="button" id="cancel">Cancel edit</button></div>
+  </form>
+  <div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>URL</th><th>Actions</th></tr></thead><tbody id="profiles"></tbody></table></div>
+  <form id="query-form" class="mb-3">
+    <h2 class="h5">Instant query</h2>
+    <label for="profile" class="form-label">Profile</label><select id="profile" class="form-select mb-2" required></select>
+    <label for="query" class="form-label">PromQL</label><textarea id="query" class="form-control mb-2" maxlength="4096" required></textarea>
+    <button class="btn btn-primary" type="submit" disabled id="run">Query</button>
+  </form>
+  <pre id="result" class="border rounded p-3" aria-live="polite"></pre>
+</main>
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/monitoring.js"></script>
+</body>
+</html>

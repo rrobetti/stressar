@@ -195,6 +195,33 @@ when editing, especially outside JavaScript's safe integer range. The
 fragment can contain sensitive SQL or parameter values; review it before
 sharing or execution.
 
+The monitoring page and authenticated `/api/monitoring-profiles` endpoints
+store named Prometheus base URLs. POST creates a profile, GET lists or reads,
+PUT updates and DELETE removes one. POST `/{id}/instant-query` accepts
+`{"query":"up"}` and returns the profile ID, queried URL and Prometheus JSON.
+Mutations and queries require CSRF protection. Queries are sent as form-encoded
+POSTs to the base URL's `api/v1/query`, preserving any URL path prefix. A changed
+or deleted target invalidates an in-flight result. Input is limited to 16 KiB
+and PromQL to 4096 characters; at most four requests wait concurrently, the
+client waits at most 15 seconds, requests a 10-second Prometheus query timeout,
+and accepts at most 2 MiB of response data. Redirects and configured proxies are
+not used. Upstream errors and invalid responses are reported without exposing
+upstream error bodies. A timeout or disconnect cannot guarantee cancellation of
+work already running on Prometheus.
+
+Only HTTP(S) URLs without userinfo, query strings or fragments are accepted;
+authentication and custom CA configuration are not provided. Use HTTPS with a
+certificate trusted by the controller JVM for remote servers. Profiles are
+stored unencrypted; do not put credentials in URLs, paths, names or queries.
+Queries and results may themselves contain sensitive data. This is an
+administrator-controlled outbound connection to any reachable HTTP(S) host,
+including loopback and private networks, not an SSRF sandbox. Protect controller
+access and restrict its network egress as appropriate. Expensive queries can
+load Prometheus. This integration does not install Prometheus/Grafana, poll or
+chart time series, associate metrics with machines or experiments, or retain
+results. It has only been exercised against a local test server, not a real
+Prometheus deployment.
+
 The authenticated `GET /api/components` and component catalogue page expose a
 read-only list of initial component type names and categories. Trusted Java SPI
 providers may add catalogue metadata; see `component-catalogue.md`. Entries do

@@ -82,3 +82,9 @@ CREATE TABLE IF NOT EXISTS experiment_snapshots (
     captured_at VARCHAR(40) NOT NULL,
     document CLOB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS monitoring_profiles (
+    id UUID PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    prometheus_url VARCHAR(2048) NOT NULL
+);

@@ -114,6 +114,22 @@ class MachineSchemaMigrationTest {
     }
 
     @Test
+    void monitoringProfilesSurviveReopeningFileDatabase() {
+        String url = "jdbc:h2:file:" + temp.resolve("monitoring") + ";DB_CLOSE_ON_EXIT=FALSE";
+        var db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        migration.execute(db.getDataSource());
+        UUID id = UUID.randomUUID();
+        db.update("INSERT INTO monitoring_profiles VALUES (?, ?, ?)", id, "local", "http://localhost:9090");
+        db.execute("SHUTDOWN");
+        var reopened = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        migration.execute(reopened.getDataSource());
+        assertEquals("http://localhost:9090",
+                reopened.queryForObject("SELECT prometheus_url FROM monitoring_profiles WHERE id = ?", String.class, id));
+        reopened.execute("SHUTDOWN");
+    }
+
+    @Test
     void experimentReferencesSurviveReopeningFileDatabase() {
         String url = "jdbc:h2:file:" + temp.resolve("experiments") + ";DB_CLOSE_ON_EXIT=FALSE";
         var db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
