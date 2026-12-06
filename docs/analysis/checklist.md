@@ -1,0 +1,15 @@
+# Implementation checklist
+
+- [x] Inventory existing source, configuration, workload, metrics and Ansible areas.
+- [x] Record initial architectural boundaries and implementation sequence.
+- [ ] Complete detailed security, data model, API and execution design as each phase is implemented.
+- [ ] Phase 1: Java 21 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.
+- [ ] Phase 2: component catalogue, environments, safe provisioning and lifecycle management.
+- [ ] Phase 3: durable execution, plan designer, templates, sweeps and history.
+- [ ] Phase 4: configurable workloads, dynamic distributed control and simultaneous runs.
+- [ ] Phase 5: monitoring integration, live metrics, comparison and reporting.
+- [ ] Phase 6: plugins, advanced flow control, resilience experiments and statistics.
+- [ ] Verify backward compatibility and end-to-end acceptance against real infrastructure.
+
+Unchecked items are not implemented; this checklist is not a claim of feature
+availability. Existing benchmark functionality remains independently available.
