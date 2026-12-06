@@ -102,20 +102,29 @@ flowchart LR
     PC --> PM
 ```
 
-There are **two** `MetricsCollector` instances running in parallel inside each bench JVM:
+Each phase uses a pair of `MetricsCollector` instances inside the bench JVM:
 
 | Collector | Purpose | Reset cadence |
 |-----------|---------|---------------|
-| `metrics` (cumulative) | Tracks totals from warmup-reset onwards; used for `summary.json`. | After warmup phase. |
-| `intervalMetrics` (interval) | Tracks per-sampling-window values; used for `timeseries.csv` counters and percentiles. | Atomically with each interval snapshot. |
+| Cumulative | Tracks totals for its phase; measurement is used for `summary.json`. | Replaced at the warmup boundary. |
+| Interval | Tracks per-sampling-window values for `timeseries.csv` counters and percentiles. | Atomically with each interval snapshot; replaced at the warmup boundary. |
 
 Per-interval percentiles describe completions recorded in that sampling window,
 not the cumulative run. Sampling windows need not be exactly one second. The
 final `hdr.hlog` is exported from the same captured histogram as `summary.json`.
+Operations retain their phase's collector pair across the warmup boundary:
+closed-loop operations select it when they start; true open-loop operations
+select it at dispatch, before entering the worker queue. Warmup operations that
+finish after the boundary are excluded from measurement. Their late completions
+are not included in subsequent timeseries rows. The unfinished warmup interval
+is discarded at the boundary, and rows do not identify their phase.
 Each row's counters and percentiles come from one interval snapshot; the
 cumulative collector is updated separately, so a row and the final cumulative
 snapshot need not align exactly. Snapshot copying pauses metric recording briefly
-and its overhead has not been quantified.
+and its overhead has not been quantified. Phase selection and open-loop task
+context tracking also add unmeasured per-operation overhead. Custom generator
+subclasses writing directly to the original protected collectors bypass phase
+attribution.
 
 The sampling interval is controlled by `metricsIntervalSeconds` (default: **1 second**).
 
@@ -156,9 +165,8 @@ File size: ≈ 100–150 bytes/row → ≈ 60–90 KB for a 600 s run per instan
 ### summary.json
 
 Written once at the end of each `bench run` invocation. Contains the aggregate
-view after warmup reset through the moment the load generator is stopped,
-including drain time but excluding cooldown. Operations crossing the warmup
-boundary are not attributed exactly.
+view for operations assigned to measurement through the moment the load
+generator is stopped, including drain time but excluding cooldown.
 
 Key fields:
 
@@ -303,10 +311,11 @@ measurement.
 
 Source: `TrueOpenLoopLoadGenerator.java`.
 
-Counters reset at the warmup boundary, but queued and in-flight operations are
-not drained there. An operation enqueued during warmup may begin or complete in
-measurement; queue delay is attributed when its worker starts. The current
-runner does not yet provide exact phase-boundary attribution.
+Open-loop diagnostic counters reset independently at the warmup boundary, but
+queued and in-flight operations are not drained there. A warmup operation can
+therefore contribute to post-reset worker starts, queue delay, cancellation or
+incomplete counts; a dispatch can also race the reset. These diagnostic counters
+do not yet have the operation-level phase attribution used by workload metrics.
 
 The open-loop generator also exposes a version-checked local Java rate-update
 method. The dispatcher applies it on a subsequent iteration without restarting

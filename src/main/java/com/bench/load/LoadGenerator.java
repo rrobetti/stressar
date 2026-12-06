@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Abstract base for load generators.
@@ -19,8 +20,11 @@ public abstract class LoadGenerator {
     private static final long WARN_ERROR_LIMIT = 3;
 
     protected final Workload workload;
-    protected final MetricsCollector metrics;
-    protected final MetricsCollector intervalMetrics;
+    /** Original collectors; direct writes bypass phase attribution. */
+    @Deprecated protected final MetricsCollector metrics;
+    @Deprecated protected final MetricsCollector intervalMetrics;
+    private final AtomicReference<MetricsEpoch> epoch;
+    private final ThreadLocal<MetricsEpoch> scheduledEpoch = new ThreadLocal<>();
     protected final AtomicBoolean running = new AtomicBoolean(false);
     protected final AtomicBoolean stopping = new AtomicBoolean(false);
 
@@ -31,6 +35,25 @@ public abstract class LoadGenerator {
         this.workload = workload;
         this.metrics = metrics;
         this.intervalMetrics = intervalMetrics;
+        this.epoch = new AtomicReference<>(new MetricsEpoch(metrics, intervalMetrics));
+    }
+
+    static final class MetricsEpoch {
+        final MetricsCollector cumulative;
+        final MetricsCollector interval;
+
+        MetricsEpoch(MetricsCollector cumulative, MetricsCollector interval) {
+            this.cumulative = cumulative;
+            this.interval = interval;
+        }
+    }
+
+    final MetricsEpoch currentMetrics() {
+        return epoch.get();
+    }
+
+    final void beginMeasurement() {
+        epoch.set(new MetricsEpoch(new MetricsCollector(), new MetricsCollector()));
     }
     
     /**
@@ -48,6 +71,22 @@ public abstract class LoadGenerator {
      * Records into both cumulative and interval metrics collectors.
      */
     protected void executeWorkload() {
+        MetricsEpoch scheduled = scheduledEpoch.get();
+        executeWorkload(scheduled == null ? currentMetrics() : scheduled);
+    }
+
+    final void executeScheduledWorkload(MetricsEpoch phase) {
+        scheduledEpoch.set(phase);
+        try {
+            executeWorkload();
+        } finally {
+            scheduledEpoch.remove();
+        }
+    }
+
+    private void executeWorkload(MetricsEpoch phase) {
+        MetricsCollector metrics = phase.cumulative;
+        MetricsCollector intervalMetrics = phase.interval;
         metrics.recordAttempt();
         intervalMetrics.recordAttempt();
         long startNanos = System.nanoTime();

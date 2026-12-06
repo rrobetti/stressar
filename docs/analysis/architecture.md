@@ -22,13 +22,14 @@ networking assumptions do not establish security for a management plane.
 ### Concrete integration findings
 
 * `BenchmarkRunner` creates a connection provider, workload and load generator
-  for one run and resets cumulative and interval metrics after warmup. Its
+  for one run and switches workload metric collectors after warmup. Its
   general generator API only exposes start/stop. The open-loop generator now
   has a local, version-checked rate update that preserves its worker pool, but
   it is not connected to the CLI, controller or a remote control protocol.
-  Queued and in-flight work can cross the warmup boundary, so resets alone
-  cannot provide precise phase attribution. A distributed engine must add
-  operation-level phase identity rather than relying on these resets.
+  Built-in generators retain the selected collectors for queued and in-flight
+  work across the boundary, but open-loop diagnostic counters still reset
+  independently and are not phase-exact. A distributed engine will need
+  coordinated phase identity across agents.
 * `TrueOpenLoopLoadGenerator` uses absolute scheduling and records missed slots.
   It now bounds its worker queue by default and exposes queue rejections,
   forced cancellations and aggregate worker wait separately from dispatcher

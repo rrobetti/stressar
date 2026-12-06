@@ -110,7 +110,7 @@ public class BenchmarkRunner {
                     metricsScheduler.scheduled().scheduleAtFixedRate(() -> {
                         synchronized (phaseLock) {
                             try {
-                                MetricsSnapshot intervalSnapshot = intervalMetrics.getSnapshotAndReset();
+                                MetricsSnapshot intervalSnapshot = loadGen.currentMetrics().interval.getSnapshotAndReset();
                                 timeseriesWriter.writeInterval(intervalSnapshot);
                             } catch (Exception e) {
                                 logger.error("Error collecting interval metrics", e);
@@ -124,16 +124,14 @@ public class BenchmarkRunner {
                         loadGen.start();
                         Thread.sleep(warmupSec * 1000L);
 
-                        // Reset metrics after warmup: counters and the start-time clock so that
-                        // elapsed-time / RPS calculations reflect the steady-state window only.
+                        // Keep warmup operations attached to their original collectors.
                         synchronized (phaseLock) {
-                            metrics.reset();
-                            intervalMetrics.reset();
+                            loadGen.beginMeasurement();
                             if (trueOpenLoop != null) {
                                 trueOpenLoop.resetAtWarmupEnd();
                             }
                         }
-                        logger.info("Warmup complete, metrics reset");
+                        logger.info("Warmup complete, measurement started");
                     } else {
                         loadGen.start();
                     }
@@ -151,7 +149,7 @@ public class BenchmarkRunner {
                         // Capture metrics immediately after load stops so that elapsedSeconds
                         // reflects only the measurement window (durationSec + drain overhead),
                         // not the cooldown or scheduler-shutdown overhead that follows.
-                        finalSnapshot = metrics.getSnapshot();
+                        finalSnapshot = loadGen.currentMetrics().cumulative.getSnapshot();
 
                         // Cooldown phase
                         if (cooldownSec > 0) {

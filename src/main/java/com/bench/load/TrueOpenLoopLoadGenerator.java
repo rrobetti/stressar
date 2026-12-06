@@ -246,13 +246,14 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
     private void submitOperationToPool() {
         // Submit operation to worker pool (if not stopping)
         if (!stopping.get()) {
+            MetricsEpoch phase = currentMetrics();
             attemptedOps.incrementAndGet();
             long enqueuedAt = System.nanoTime();
             try {
                 workers.execute(() -> {
                     workerQueueDelayNanos.addAndGet(System.nanoTime() - enqueuedAt);
                     startedOps.incrementAndGet();
-                    executeWorkload();
+                    executeScheduledWorkload(phase);
                 });
             } catch (RejectedExecutionException e) {
                 long count = rejectedOps.incrementAndGet();
@@ -301,10 +302,8 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
     }
     
     /**
-     * Reset the open-loop diagnostic counters (attempted ops, missed opportunities,
-     * scheduling delay) so that post-warmup reporting reflects only the steady-state
-     * window.  Call this immediately after the warmup period ends and before the
-     * steady-state measurement begins.
+     * Reset the open-loop diagnostic counters at the warmup boundary. Queued and
+     * in-flight warmup operations can still update these counters after the reset.
      */
     public void resetAtWarmupEnd() {
         attemptedOps.set(0);
