@@ -35,3 +35,11 @@ CREATE TABLE IF NOT EXISTS environment_machines (
     machine_id UUID NOT NULL REFERENCES machines(id),
     PRIMARY KEY (environment_id, machine_id)
 );
+
+CREATE TABLE IF NOT EXISTS machine_reservations (
+    machine_id UUID PRIMARY KEY REFERENCES machines(id),
+    id UUID NOT NULL UNIQUE,
+    purpose VARCHAR(120) NOT NULL,
+    actor VARCHAR(120) NOT NULL,
+    created_at VARCHAR(40) NOT NULL
+);

@@ -91,6 +91,8 @@ class EnvironmentControllerTest {
                 valid.replace("\"schemaVersion\":1", "\"schemaVersion\":2"),
                 valid.replace("\"schemaVersion\":1", "\"schemaVersion\":\"1\""),
                 valid.replace("\"schemaVersion\":1", "\"schemaVersion\":1.0"),
+                valid.replace("\"name\":\"test\"", "\"name\":123"),
+                valid.replace("\"version\":\"16\"", "\"version\":16"),
                 valid.replace("\"schemaVersion\":1", "\"schemaVersion\":1,\"schemaVersion\":1"),
                 valid + "{}",
                 valid.replace("\"type\":\"postgresql\"", "\"type\":\"unknown\""),
@@ -181,6 +183,7 @@ class EnvironmentControllerTest {
                         "\"machineRoles\":[\"machine-1\",\"machine-1\"]"),
                 portable.replace("\"machineRole\":\"machine-1\"", "\"machineRole\":\"other\""),
                 portable.replace("\"name\":\"test\"", "\"password\":\"secret\",\"name\":\"test\""),
+                portable.replace("\"name\":\"test\"", "\"name\":true"),
                 portable.replace("\"schemaVersion\":1", "\"schemaVersion\":1,\"schemaVersion\":1"),
                 "schemaVersion: 1\nname: &alias [x]\ncomponents: *alias\n"
         }) {

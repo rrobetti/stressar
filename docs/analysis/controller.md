@@ -26,7 +26,7 @@ Machine name, host, port, SSH username, labels and groups are stored. Labels
 and groups are non-secret simple identifiers (up to 32 entries each, 64
 characters per entry); do not put credentials in them. Existing databases gain
 empty metadata columns on startup. Formal versioned database migrations,
-credential entry, discovery history, reservation and provisioning are not implemented.
+credential entry, discovery history and provisioning are not implemented.
 
 The UI supports creation, editing, cloning and removal of machine definitions.
 The same functionality is exposed via authenticated `GET` and `POST`
@@ -48,7 +48,7 @@ authentication, forwarding and system-wide known hosts. Connectivity checks run
 only `/bin/true` remotely. Checks have a 15-second deadline and at most four run
 concurrently. Failure reports deliberately do not expose raw SSH output; check
 the network, known host key and controller identity on failure. A successful
-check does not verify sudo, availability reservations or provisioning.
+check does not verify sudo, reservations or provisioning.
 The controller logs the actor, machine ID and outcome; a durable audit facility
 is not yet implemented. Check targets carefully before initiating a connection.
 
@@ -63,9 +63,23 @@ and validated. The latest result and its capture time are stored in H2 and
 available from authenticated `GET /api/machines/{id}/discovery`. Changing the
 SSH host, port or username invalidates the stored result; an in-flight discovery
 whose target has changed fails instead of saving stale data. Discovery is not
-used for reservations.
+used to determine reservation status.
 It does not check privileges, all disks, addresses, installed databases or
 other software, and has not been validated against remote infrastructure.
+
+The inventory page supports manual reservations. The authenticated API lists
+them with `GET /api/machine-reservations`, creates one with
+`POST /api/machines/{id}/reservations` and JSON `{"purpose":"..."}`, and
+releases it with `DELETE /api/machines/{id}/reservations/{reservationId}`.
+Mutations require CSRF protection. Purpose is non-secret text, at most 120
+characters; request bodies are limited to 4 KiB. Acquisition is exclusive per
+inventory record and a release must identify the current reservation, so an old
+release cannot remove a newer one. A reserved record cannot be deleted or have
+its SSH target changed. Reservations survive controller restarts and must be
+released manually; they have no expiry and are not yet integrated with runs,
+provisioning or access control. They do not prove a host is reachable or idle,
+stop external activity, or detect multiple inventory records referring to the
+same physical machine. Discovery and SSH checks are not blocked by them.
 
 The test plans page supports editing workload group weights and ordering warmup
 and load steps, plus importing and exporting the restricted version 1 format.

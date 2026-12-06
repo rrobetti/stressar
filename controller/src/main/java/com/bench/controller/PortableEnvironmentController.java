@@ -1,10 +1,7 @@
 package com.bench.controller;
 
 import com.bench.controller.EnvironmentController.Link;
-import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -55,12 +52,7 @@ class PortableEnvironmentController {
     PortableEnvironmentController(EnvironmentController environments, Validator validator, ObjectMapper json) {
         this.environments = environments;
         this.validator = validator;
-        this.json = json.copy()
-                .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS);
+        this.json = StrictJson.copy(json);
     }
 
     record Assignment(

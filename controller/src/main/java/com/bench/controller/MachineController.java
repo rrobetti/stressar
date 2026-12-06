@@ -125,6 +125,10 @@ class MachineController {
         Machine previous = matches.get(0);
         boolean targetChanged = !previous.host().equals(input.host()) || previous.sshPort() != input.sshPort()
                 || !previous.sshUsername().equals(input.sshUsername());
+        if (targetChanged && db.queryForObject("SELECT COUNT(*) FROM machine_reservations WHERE machine_id = ?",
+                Integer.class, id) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Release the reservation before changing the SSH target");
+        }
         int rows = db.update("UPDATE machines SET name = ?, host = ?, ssh_port = ?, ssh_username = ?, "
                         + "labels = COALESCE(?, labels), machine_groups = COALESCE(?, machine_groups), "
                         + "target_version = target_version + ? WHERE id = ?",
@@ -145,7 +149,7 @@ class MachineController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine not found");
             }
         } catch (DataIntegrityViolationException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Machine is assigned to an environment", e);
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Machine is assigned to an environment or reserved", e);
         }
         return ResponseEntity.noContent().build();
     }

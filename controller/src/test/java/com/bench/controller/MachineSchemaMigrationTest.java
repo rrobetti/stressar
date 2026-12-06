@@ -75,4 +75,24 @@ class MachineSchemaMigrationTest {
                 Integer.class, environment, machine));
         reopened.execute("SHUTDOWN");
     }
+
+    @Test
+    void reservationsSurviveReopeningFileDatabase() {
+        String url = "jdbc:h2:file:" + temp.resolve("reservations") + ";DB_CLOSE_ON_EXIT=FALSE";
+        var db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        migration.execute(db.getDataSource());
+        UUID machine = UUID.randomUUID();
+        UUID reservation = UUID.randomUUID();
+        db.update("INSERT INTO machines (id, name, host, ssh_port, ssh_username) VALUES (?, ?, ?, ?, ?)",
+                machine, "node", "host", 22, "bench");
+        db.update("INSERT INTO machine_reservations (id, machine_id, purpose, actor, created_at) VALUES (?, ?, ?, ?, ?)",
+                reservation, machine, "test", "admin", "2026-01-01T00:00:00Z");
+        db.execute("SHUTDOWN");
+        var reopened = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        migration.execute(reopened.getDataSource());
+        assertEquals(reservation, reopened.queryForObject(
+                "SELECT id FROM machine_reservations WHERE machine_id = ?", UUID.class, machine));
+        reopened.execute("SHUTDOWN");
+    }
 }

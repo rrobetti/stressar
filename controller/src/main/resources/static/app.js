@@ -1,6 +1,7 @@
 $(function () {
     let csrf;
     let editing = null;
+    let loadGeneration = 0;
     const error = $('#error');
 
     function showError(xhr) {
@@ -30,7 +31,11 @@ $(function () {
     }
 
     function loadMachines() {
-        $.getJSON('/api/machines').done(function (machines) {
+        const generation = ++loadGeneration;
+        $.when($.getJSON('/api/machines'), $.getJSON('/api/machine-reservations')).done(function (inventory, reservations) {
+            if (generation !== loadGeneration) return;
+            const machines = inventory[0];
+            const byMachine = new Map(reservations[0].map(reservation => [reservation.machineId, reservation]));
             const table = $('#machines').empty();
             machines.forEach(function (machine) {
                 const row = $('<tr>');
@@ -38,7 +43,42 @@ $(function () {
                     machine.labels.join(', '), machine.groups.join(', ')].forEach(function (value) {
                     row.append($('<td>').text(value));
                 });
+                const reservation = byMachine.get(machine.id);
+                row.append($('<td>').text(reservation
+                    ? 'Reserved by ' + reservation.actor + ': ' + reservation.purpose + ' (' + reservation.createdAt + ')'
+                    : 'Unreserved'));
                 const actions = $('<td>');
+                if (reservation) {
+                    $('<button type="button" class="btn btn-sm btn-outline-warning me-1">Release</button>').on('click', function () {
+                        if (!window.confirm('Release this machine reservation?')) return;
+                        const button = $(this).prop('disabled', true);
+                        error.addClass('d-none');
+                        $.ajax({url: '/api/machines/' + machine.id + '/reservations/' + reservation.id,
+                            method: 'DELETE', headers: {[csrf.headerName]: csrf.token}})
+                            .done(loadMachines).fail(function (xhr) {
+                                showError(xhr);
+                                if (xhr.status === 404) loadMachines();
+                            }).always(function () { button.prop('disabled', false); });
+                    }).appendTo(actions);
+                } else {
+                    $('<button type="button" class="btn btn-sm btn-outline-warning me-1">Reserve</button>').on('click', function () {
+                        const purpose = window.prompt('Reservation purpose (no secrets):');
+                        if (purpose === null) return;
+                        if (!purpose.trim() || purpose.length > 120) {
+                            error.text('Reservation purpose must contain 1-120 characters.').removeClass('d-none');
+                            return;
+                        }
+                        const button = $(this).prop('disabled', true);
+                        error.addClass('d-none');
+                        $.ajax({url: '/api/machines/' + machine.id + '/reservations', method: 'POST',
+                            headers: {[csrf.headerName]: csrf.token}, contentType: 'application/json',
+                            data: JSON.stringify({purpose: purpose})})
+                            .done(loadMachines).fail(function (xhr) {
+                                showError(xhr);
+                                if (xhr.status === 409 || xhr.status === 404) loadMachines();
+                            }).always(function () { button.prop('disabled', false); });
+                    }).appendTo(actions);
+                }
                 $('<button type="button" class="btn btn-sm btn-outline-success me-1">Test SSH</button>').on('click', function () {
                     const button = $(this).prop('disabled', true);
                     error.addClass('d-none');
@@ -92,7 +132,7 @@ $(function () {
                 }).appendTo(actions);
                 row.append(actions).appendTo(table);
             });
-        }).fail(showError);
+        }).fail(function (xhr) { if (generation === loadGeneration) showError(xhr); });
     }
 
     $('#cancel').on('click', resetForm);

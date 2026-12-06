@@ -16,7 +16,8 @@
 - [x] Merge replica histograms and exact error counts in the Ansible report rather than averaging percentiles.
 - [x] Make individual collector snapshots and interval snapshot/reset atomic; export the histogram captured with the final summary.
 - [ ] Address phase-boundary attribution and synchronization between cumulative and interval collectors.
-- [ ] Machine SSH credential storage, password authentication, permission discovery and reservations.
+- [x] Add persistent manual, per-inventory-record reservations with exclusive acquisition and stale-release protection.
+- [ ] Machine SSH credential storage, password authentication, permission discovery and execution-managed reservations.
 - [x] Expose a read-only catalogue of component type names through the API and UI, extensible by explicitly trusted metadata providers.
 - [x] Persist basic environment definitions, component-to-machine assignments and directed links; prevent deletion of referenced machines.
 - [x] Import/export basic portable environments in JSON/YAML with explicit machine-role remapping.
