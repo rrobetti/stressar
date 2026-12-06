@@ -5,15 +5,18 @@ import com.bench.plan.SqlWorkloadMixConfig;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.function.Consumer;
 
-final class SqlMixWorkload extends Workload implements GroupedWorkload {
+final class SqlMixWorkload extends Workload implements GroupedWorkload, MutableSqlMix {
     private final SqlWorkload[] workloads;
     private final String[] groupNames;
     private final long[] upperBounds;
-    private final long totalWeight;
+    private long totalWeight;
+    private long version;
     private final SplittableRandom choiceRandom;
 
     SqlMixWorkload(ConnectionProvider provider, SqlWorkloadMixConfig config, long seed) {
@@ -58,6 +61,43 @@ final class SqlMixWorkload extends Workload implements GroupedWorkload {
             else low = middle + 1;
         }
         return low;
+    }
+
+    @Override
+    public synchronized State getMix() {
+        Map<String, Long> weights = new LinkedHashMap<>();
+        long previous = 0;
+        for (int i = 0; i < groupNames.length; i++) {
+            weights.put(groupNames[i], upperBounds[i] - previous);
+            previous = upperBounds[i];
+        }
+        return new State(version, weights);
+    }
+
+    @Override
+    public synchronized State updateMix(long expectedVersion, Map<String, Long> weights) {
+        if (version != expectedVersion) throw new IllegalStateException("Stale SQL mix version");
+        if (weights == null || weights.size() != groupNames.length)
+            throw new IllegalArgumentException("Weights must include every SQL group exactly once");
+        long[] nextBounds = new long[groupNames.length];
+        long total = 0;
+        for (int i = 0; i < groupNames.length; i++) {
+            Long weight = weights.get(groupNames[i]);
+            if (weight == null || weight < 0)
+                throw new IllegalArgumentException("Each SQL group weight must be non-negative");
+            try {
+                total = Math.addExact(total, weight);
+            } catch (ArithmeticException e) {
+                throw new IllegalArgumentException("SQL mix total weight exceeds the supported range", e);
+            }
+            nextBounds[i] = total;
+        }
+        if (total == 0) throw new IllegalArgumentException("At least one SQL group must have positive weight");
+        long nextVersion = Math.addExact(version, 1);
+        System.arraycopy(nextBounds, 0, upperBounds, 0, nextBounds.length);
+        totalWeight = total;
+        version = nextVersion;
+        return getMix();
     }
 
     @Override

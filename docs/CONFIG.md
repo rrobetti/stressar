@@ -794,6 +794,17 @@ for the group output and limitations. The controller
 can preview a CLI workload fragment from a captured configuration (see
 `docs/analysis/controller.md`), but cannot run it.
 
+Embedding code can cast a factory-created SQL mix workload to `MutableSqlMix`
+and use `getMix()` and `updateMix(expectedVersion, weights)` to atomically
+replace all group weights. The initial version is zero; stale versions fail.
+Updates require every group, allow zero to disable a group, and require a
+positive total that fits a signed 64-bit integer. Existing selections and
+transactions continue; later selections see the new weights without restarting
+workers. The configuration and group result report retain the original
+weights, not a timeline of updates. This local API is not exposed by the CLI,
+controller or agents, and has no persistent audit or distributed synchronization;
+it must not be used as evidence of a reproducible experiment timeline.
+
 ## Parameter Distributions
 
 ### `workload.useZipf` (boolean, default: false)

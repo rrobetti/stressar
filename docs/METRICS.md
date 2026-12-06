@@ -137,7 +137,7 @@ Source: `BenchmarkRunner.java`, lines 80–133.
 ### SQL mix group results
 
 For `CUSTOM_SQL_MIX`, `sql-groups.json` contains each configured group in
-configuration order, its weight, measurement-phase attempts, successes,
+configuration order, its initial weight, measurement-phase attempts, successes,
 failures, incomplete operations, error counts by type, and successful-operation
 latency percentiles and mean in milliseconds. Failed operations contribute to
 failure counts but not successful latency histograms. An unselected group has
@@ -163,7 +163,7 @@ running after forced shutdown can cause their counts to differ; `incomplete`
 counts attempts recorded without a result at that group's snapshot time.
 Counts and percentiles are per logical SQL transaction, not per statement.
 There are no group timeseries, synchronized distributed measurements, dynamic
-mix changes or group-level rate updates. Each group is initialized lazily,
+mix update timeline or group-level rate updates. Each group is initialized lazily,
 inside the first operation's latency clock, and recording and histogram
 allocation add unmeasured overhead.
 
