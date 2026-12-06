@@ -47,8 +47,9 @@ public class BenchmarkConfig {
     }
 
     public void requireCustomSqlApproval() {
-        if (workload.getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL && !customSqlApproved) {
-            throw new IllegalArgumentException("CUSTOM_SQL requires explicit approval (--allow-custom-sql for CLI)");
+        if ((workload.getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL
+                || workload.getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL_MIX) && !customSqlApproved) {
+            throw new IllegalArgumentException("Custom SQL requires explicit approval (--allow-custom-sql for CLI)");
         }
     }
 

@@ -7,6 +7,7 @@ import com.bench.config.OjpConfig;
 import com.bench.config.OjpPoolSharing;
 import com.bench.config.OjpVirtualConnectionMode;
 import com.bench.plan.SqlWorkloadConfig;
+import com.bench.plan.SqlWorkloadMixConfig;
 import com.bench.config.WorkloadConfig;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -34,7 +35,8 @@ public class ConfigLoader {
             byte[] source = is.readAllBytes();
             Map<String, Object> data = yaml.load(new ByteArrayInputStream(source));
             Object workload = data.get("workload");
-            if (workload instanceof Map<?, ?> && "CUSTOM_SQL".equals(((Map<?, ?>) workload).get("type"))) {
+            if (workload instanceof Map<?, ?> && ("CUSTOM_SQL".equals(((Map<?, ?>) workload).get("type"))
+                    || "CUSTOM_SQL_MIX".equals(((Map<?, ?>) workload).get("type")))) {
                 LoaderOptions options = new LoaderOptions();
                 options.setAllowDuplicateKeys(false);
                 data = new Yaml(new SafeConstructor(options)).load(new ByteArrayInputStream(source));
@@ -182,6 +184,13 @@ public class ConfigLoader {
         if (wlConfig.getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL && wlConfig.getSql() == null) {
             throw new IllegalArgumentException("CUSTOM_SQL requires workload.sql");
         }
+        if (wlData.containsKey("sqlGroups")) {
+            if (wlConfig.getType() != WorkloadConfig.WorkloadType.CUSTOM_SQL_MIX)
+                throw new IllegalArgumentException("workload.sqlGroups requires type CUSTOM_SQL_MIX");
+            wlConfig.setSqlGroups(SqlWorkloadMixConfig.parse(wlData.get("sqlGroups")));
+        }
+        if (wlConfig.getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL_MIX && wlConfig.getSqlGroups() == null)
+            throw new IllegalArgumentException("CUSTOM_SQL_MIX requires workload.sqlGroups");
         return wlConfig;
     }
 

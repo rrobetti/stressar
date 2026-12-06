@@ -24,6 +24,9 @@ public class WorkloadFactory {
             case CUSTOM_SQL:
                 config.requireCustomSqlApproval();
                 return new SqlWorkload(connectionProvider, workloadConfig.getSql(), seed);
+            case CUSTOM_SQL_MIX:
+                config.requireCustomSqlApproval();
+                return new SqlMixWorkload(connectionProvider, workloadConfig.getSqlGroups(), seed);
             case W1_READ_ONLY:
                 return new ReadOnlyWorkload(connectionProvider, seed, 
                     numAccounts, numItems, useZipf, zipfAlpha, 

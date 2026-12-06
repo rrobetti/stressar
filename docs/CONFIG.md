@@ -747,6 +747,52 @@ a controller export with the CLI, copy the definition under `workload.sql` and
 provide the rest of the benchmark configuration and explicit approval. Remote
 agent integration is not implemented. Existing workload types are unchanged.
 
+### Weighted SQL transactions
+
+The CLI also supports a trusted `CUSTOM_SQL_MIX` workload, where each logical
+operation selects one named group according to its positive integer weight and
+executes that group's SQL transaction. It requires the same explicit
+`--allow-custom-sql` approval as `CUSTOM_SQL`:
+
+```yaml
+workload:
+  type: CUSTOM_SQL_MIX
+  seed: 42
+  sqlGroups:
+    - name: reads
+      weight: 3
+      sql:
+        name: lookup
+        statements:
+          - name: read
+            sql: "SELECT id FROM accounts WHERE id = 1"
+            expectedRowCount: 1
+    - name: writes
+      weight: 1
+      sql:
+        name: update
+        statements:
+          - name: update
+            sql: "UPDATE accounts SET visits = visits + 1 WHERE id = 1"
+            expectedUpdateCount: 1
+```
+
+Provide 1–100 groups with unique nonempty names and weights whose sum fits a
+positive signed 64-bit integer. Each nested `sql` uses the same validation,
+parameters, capture and transaction rules as `CUSTOM_SQL`. An operation
+selects exactly one group; its statements share one connection and commit or
+roll back together. SQL and driver errors may expose SQL or values. Treat all
+groups as trusted executable code, and do not put secrets in them.
+
+The selection and each group's parameter generator use separate streams
+derived from `workload.seed`. A single worker reproduces the selection sequence
+for the same seed; concurrent scheduling changes which operations receive
+particular selections and draws. Selection and per-group parameter generation
+use locks with unmeasured overhead. Current metrics combine all groups and
+report logical operations, not individual SQL statement rates. Definitions
+bound to a controller experiment are not automatically converted to this CLI
+configuration, and the controller cannot run them.
+
 ## Parameter Distributions
 
 ### `workload.useZipf` (boolean, default: false)

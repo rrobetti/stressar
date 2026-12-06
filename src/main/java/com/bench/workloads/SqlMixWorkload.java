@@ -1,0 +1,56 @@
+package com.bench.workloads;
+
+import com.bench.config.ConnectionProvider;
+import com.bench.plan.SqlWorkloadMixConfig;
+
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Objects;
+import java.util.SplittableRandom;
+
+final class SqlMixWorkload extends Workload {
+    private final SqlWorkload[] workloads;
+    private final long[] upperBounds;
+    private final long totalWeight;
+    private final SplittableRandom choiceRandom;
+
+    SqlMixWorkload(ConnectionProvider provider, SqlWorkloadMixConfig config, long seed) {
+        super(provider, seed, 0, 0, false, 1);
+        Objects.requireNonNull(config, "CUSTOM_SQL_MIX requires workload.sqlGroups");
+        List<SqlWorkloadMixConfig.Group> groups = config.getGroups();
+        workloads = new SqlWorkload[groups.size()];
+        upperBounds = new long[groups.size()];
+        SplittableRandom seeds = new SplittableRandom(seed);
+        choiceRandom = seeds.split();
+        long cumulative = 0;
+        for (int i = 0; i < groups.size(); i++) {
+            SqlWorkloadMixConfig.Group group = groups.get(i);
+            cumulative = Math.addExact(cumulative, group.getWeight());
+            upperBounds[i] = cumulative;
+            workloads[i] = new SqlWorkload(provider, group.getSql(), seeds.split().nextLong());
+        }
+        totalWeight = config.getTotalWeight();
+    }
+
+    @Override
+    public void execute() throws SQLException {
+        workloads[chooseGroup()].execute();
+    }
+
+    private synchronized int chooseGroup() {
+        long value = choiceRandom.nextLong(totalWeight);
+        int low = 0;
+        int high = upperBounds.length;
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (value < upperBounds[middle]) high = middle;
+            else low = middle + 1;
+        }
+        return low;
+    }
+
+    @Override
+    public String getName() {
+        return "CUSTOM_SQL_MIX";
+    }
+}

@@ -1,6 +1,7 @@
 package com.bench.config;
 
 import com.bench.plan.SqlWorkloadConfig;
+import com.bench.plan.SqlWorkloadMixConfig;
 
 /**
  * Workload configuration.
@@ -31,6 +32,7 @@ public class WorkloadConfig {
     private boolean useZipf = false;
     private double zipfAlpha = 1.1;
     private SqlWorkloadConfig sql;
+    private SqlWorkloadMixConfig sqlGroups;
     
     public enum WorkloadType {
         W1_READ_ONLY,
@@ -40,12 +42,15 @@ public class WorkloadConfig {
         W3_SLOW_QUERY,
         W4_OLAP,
         W5_HTAP,
-        CUSTOM_SQL
+        CUSTOM_SQL,
+        CUSTOM_SQL_MIX
     }
 
     public SqlWorkloadConfig getSql() { return sql; }
 
     public void setSql(SqlWorkloadConfig sql) { this.sql = sql; }
+    public SqlWorkloadMixConfig getSqlGroups() { return sqlGroups; }
+    public void setSqlGroups(SqlWorkloadMixConfig sqlGroups) { this.sqlGroups = sqlGroups; }
 
     public WorkloadType getType() {
         return type;
