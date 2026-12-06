@@ -8,6 +8,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -37,14 +38,20 @@ public final class PortablePlan {
         if (Files.size(path) > MAX_BYTES) {
             throw new IllegalArgumentException("Plan exceeds 1 MiB");
         }
+        try (InputStream input = Files.newInputStream(path)) {
+            return parse(new String(input.readNBytes((int) MAX_BYTES + 1), StandardCharsets.UTF_8));
+        }
+    }
+
+    public static PortablePlan parse(String source) {
+        if (source.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
+            throw new IllegalArgumentException("Plan exceeds 1 MiB");
+        }
         LoaderOptions options = new LoaderOptions();
         options.setAllowDuplicateKeys(false);
         options.setMaxAliasesForCollections(0);
         options.setCodePointLimit((int) MAX_BYTES);
-        Object loaded;
-        try (InputStream input = Files.newInputStream(path)) {
-            loaded = new Yaml(new SafeConstructor(options)).load(input);
-        }
+        Object loaded = new Yaml(new SafeConstructor(options)).load(new StringReader(source));
         Map<String, Object> root = mapping(loaded, "plan");
         keys(root, "plan", "schemaVersion", "name", "description", "workload", "steps");
         if (integer(root.get("schemaVersion"), "schemaVersion", 1) != 1) {
@@ -96,16 +103,25 @@ public final class PortablePlan {
         String filename = path.getFileName().toString().toLowerCase(Locale.ROOT);
         String output;
         if (filename.endsWith(".json")) {
-            output = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(document);
+            output = toJson();
         } else if (filename.endsWith(".yaml") || filename.endsWith(".yml")) {
-            DumperOptions options = new DumperOptions();
-            options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-            output = new Yaml(options).dump(document);
+            output = toYaml();
         } else {
             throw new IllegalArgumentException("Output must end in .json, .yaml or .yml");
         }
+
         Files.write(path, output.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
     }
+
+        public String toJson() {
+            return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(document);
+        }
+
+        public String toYaml() {
+            DumperOptions options = new DumperOptions();
+            options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
+            return new Yaml(options).dump(document);
+        }
 
     public String name() {
         return (String) document.get("name");

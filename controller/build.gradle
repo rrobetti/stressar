@@ -14,6 +14,7 @@ repositories {
 }
 
 dependencies {
+    implementation project(':plan-format')
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'

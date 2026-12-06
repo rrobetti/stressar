@@ -35,6 +35,14 @@ a trusted, encrypted connection. Unknown JSON fields are rejected, including
 password fields. The controller does not yet implement credential storage or
 export and must not be used to store secrets in machine names.
 
-The UI and API are an inventory foundation, not a working benchmark
-orchestration platform. The plan validator is currently a separate CLI feature;
-it is not connected to this controller.
+The test plans page supports editing workload group weights and ordering warmup
+and load steps, plus importing and exporting the restricted version 1 format.
+The authenticated `/api/plans` API accepts JSON or YAML in POST and PUT bodies
+and stores canonical JSON; GET `/api/plans/{id}` returns JSON and
+`/api/plans/{id}/yaml` returns YAML. POST `/api/plans/validate` validates without
+saving. The browser editor rejects integers beyond JavaScript's exact integer
+range; the CLI and API support the wider signed 64-bit range. See
+`portable-plans.md` for the supported schema and its limitations.
+
+The UI and API are a foundation, not a working benchmark orchestration platform.
+The controller cannot execute plans or verify that named groups exist.

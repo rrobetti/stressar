@@ -4,7 +4,8 @@
 `bench plan convert --file plan.json --output plan.yaml` writes a new file
 without overwriting an existing file. Both return a nonzero exit code for
 invalid input. The original `bench` commands remain unchanged.
-`examples/portable-spike-plan.json` illustrates the supported format.
+`examples/portable-spike-plan.json` illustrates the supported format. The
+controller uses the same validator for saved plans and its browser editor.
 
 The current interchange subset describes a named open-loop plan with positive
 integer weights and one or more `WARMUP` or `LOAD` steps. Each step has positive
