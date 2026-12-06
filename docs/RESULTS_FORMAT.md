@@ -553,8 +553,10 @@ without histogram merging, but incomplete or malformed metrics are rejected.
 
 The separate legacy `ansible/scripts/generate_report.sh` still reports mean
 replica percentiles; those figures are not aggregate latency percentiles and
-should not be used as such. Phase-boundary attribution and recorder concurrency
-also require further work before measurements can be treated as fully reliable.
+should not be used as such. Concurrent workers use a concurrent histogram and
+error map, but live snapshots are not atomic across counters and histogram.
+Warmup resets and operations crossing phase boundaries also require further
+work before measurements can be treated as fully reliable.
 
 ---
 

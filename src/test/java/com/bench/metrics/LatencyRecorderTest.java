@@ -1,12 +1,62 @@
 package com.bench.metrics;
 
+import com.bench.report.HistogramAggregator;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import static org.junit.Assert.*;
 
 /**
  * Unit tests for LatencyRecorder.
  */
 public class LatencyRecorderTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+
+    @Test
+    public void recordsConcurrentSamplesWithoutLosingCounts() throws Exception {
+        LatencyRecorder recorder = new LatencyRecorder(60000, 3);
+        int workers = 8;
+        int samples = 10000;
+        ExecutorService executor = Executors.newFixedThreadPool(workers);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> tasks = new ArrayList<>();
+        try {
+            for (int i = 0; i < workers; i++) {
+                tasks.add(executor.submit(() -> {
+                    start.await();
+                    for (int sample = 0; sample < samples; sample++) {
+                        recorder.recordNanos(1_000_000);
+                    }
+
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> task : tasks) task.get();
+            assertEquals(workers * samples, recorder.getCount());
+            assertEquals(workers * samples, recorder.copyHistogram().getTotalCount());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    public void exportsHistogramCompatibleWithAggregation() throws Exception {
+        LatencyRecorder recorder = new LatencyRecorder(60000, 3);
+        recorder.recordNanos(1_000_000);
+        Path log = temp.newFile("histogram.hlog").toPath();
+        recorder.exportToLog(log.toString(), System.currentTimeMillis());
+        assertEquals(1, HistogramAggregator.aggregateHistogramLogs(
+                Collections.singletonList(log), Collections.singletonList(1L)).getTotalCount());
+    }
     
     @Test
     public void testBasicRecording() {

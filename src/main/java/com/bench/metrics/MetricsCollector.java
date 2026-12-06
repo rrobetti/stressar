@@ -29,7 +29,7 @@ public class MetricsCollector {
         this.errors = new AtomicLong(0);
         this.failedLatencyNanos = new AtomicLong(0);
         this.totalLatencyNanos = new AtomicLong(0);
-        this.errorsByType = new HashMap<>();
+        this.errorsByType = new ConcurrentHashMap<>();
         this.firstErrorMessageByType = new ConcurrentHashMap<>();
         this.startTimeMs = System.currentTimeMillis();
     }

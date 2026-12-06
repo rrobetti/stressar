@@ -1,6 +1,7 @@
 package com.bench.metrics;
 
 import org.HdrHistogram.Histogram;
+import org.HdrHistogram.ConcurrentHistogram;
 import org.HdrHistogram.HistogramLogWriter;
 
 import java.io.FileOutputStream;
@@ -23,7 +24,7 @@ public class LatencyRecorder {
     public LatencyRecorder(long highestTrackableValueMs, int numberOfSignificantValueDigits) {
         this.highestTrackableValue = TimeUnit.MILLISECONDS.toMicros(highestTrackableValueMs);
         this.numberOfSignificantValueDigits = numberOfSignificantValueDigits;
-        this.histogram = new Histogram(highestTrackableValue, numberOfSignificantValueDigits);
+        this.histogram = new ConcurrentHistogram(highestTrackableValue, numberOfSignificantValueDigits);
     }
     
     /**

@@ -2,9 +2,44 @@ package com.bench.metrics;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
 import static org.junit.Assert.assertEquals;
 
 public class MetricsCollectorTest {
+
+    @Test
+    public void recordsConcurrentErrorsWithoutLosingTypesOrCounts() throws Exception {
+        MetricsCollector collector = new MetricsCollector();
+        int workers = 8;
+        int errorsPerWorker = 1000;
+        ExecutorService executor = Executors.newFixedThreadPool(workers);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> tasks = new ArrayList<>();
+        try {
+            for (int i = 0; i < workers; i++) {
+                final String type = "error-" + i;
+                tasks.add(executor.submit(() -> {
+                    start.await();
+                    for (int n = 0; n < errorsPerWorker; n++) collector.recordError(type);
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> task : tasks) task.get();
+            MetricsSnapshot snapshot = collector.getSnapshot();
+            assertEquals(workers * errorsPerWorker, snapshot.getErrors());
+            assertEquals(workers, snapshot.getErrorsByType().size());
+            for (long count : snapshot.getErrorsByType().values()) assertEquals(errorsPerWorker, count);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 
     @Test
     public void testTracksSuccessfulFailedAndTotalLatencyMeans() {
