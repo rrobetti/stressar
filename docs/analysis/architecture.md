@@ -34,10 +34,13 @@ networking assumptions do not establish security for a management plane.
   It now bounds its worker queue by default and exposes queue rejections,
   forced cancellations and aggregate worker wait separately from dispatcher
   scheduling delay. Explicit legacy unbounded mode exists for compatibility.
-  The current collector still does not provide per-operation queue-delay
-  histograms or per-group phase metrics. Local rate changes are applied by the
+  SQL mixes now have per-group cumulative measurement-phase counts and latency
+  histograms, but no group timeseries or automatic cross-replica merging. The
+  collector does not provide per-operation queue-delay histograms. Local rate changes are applied by the
   dispatcher on its next iteration; already queued operations are not removed,
-  and there is no coordinated timestamp or durable update history yet.
+  and there is no coordinated timestamp or durable update history yet. SQL mix
+  workloads also have version-checked local weight updates, which are not
+  connected to a CLI control channel, controller or agents.
 * `HistogramAggregator` merges HDR histogram counts, while
   `SystemMetricsCollector` measures the local bench JVM rather than remote
   database machines. Prometheus infrastructure metrics must be attributed to

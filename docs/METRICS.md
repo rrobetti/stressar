@@ -145,6 +145,10 @@ zero counts; percentiles and `histogramFile` are null when there are no
 successful operations. The report omits error messages, but group names can
 contain sensitive text.
 
+Attempted, successful and failed RPS divide their counts by the aggregate
+measurement duration (including shutdown drain); rates are null for a
+nonpositive duration. They are run-wide averages, not per-interval rates.
+
 The manifest names one `sql-group-NNN.hdr` HDR log per group with successful
 samples. These use the same microsecond units and histogram format as `hdr.hlog`.
 They use a different extension to avoid being accidentally included alongside

@@ -37,6 +37,9 @@ public class SqlGroupMetricsWriterTest {
         assertEquals(2, result.get("attempted").getAsLong());
         assertEquals(1, result.get("failed").getAsLong());
         assertEquals(1, result.get("incomplete").getAsLong());
+        assertEquals(20.0, result.get("attemptedRps").getAsDouble(), 0.0001);
+        assertEquals(0.0, result.get("successfulRps").getAsDouble(), 0.0001);
+        assertEquals(10.0, result.get("failedRps").getAsDouble(), 0.0001);
         assertEquals(1, result.getAsJsonObject("errorsByType").get("SQLException").getAsLong());
         assertTrue(result.get("p95Ms").isJsonNull());
         assertTrue(result.get("histogramFile").isJsonNull());
@@ -45,5 +48,9 @@ public class SqlGroupMetricsWriterTest {
         assertEquals(0, unused.get("attempted").getAsLong());
         assertTrue(unused.get("p95Ms").isJsonNull());
         assertTrue(unused.get("histogramFile").isJsonNull());
+        SqlGroupMetricsWriter.write(output, mix, Map.of(), 200, 200);
+        JsonObject withoutDuration = JsonParser.parseString(Files.readString(output.resolve("sql-groups.json")))
+                .getAsJsonObject().getAsJsonArray("groups").get(0).getAsJsonObject();
+        assertTrue(withoutDuration.get("successfulRps").isJsonNull());
     }
 }

@@ -45,6 +45,12 @@ public final class SqlGroupMetricsWriter {
                 }
             }
             result.incomplete = result.attempted - result.successful - result.failed;
+            if (endMs > startMs) {
+                double seconds = (endMs - startMs) / 1000.0;
+                result.attemptedRps = result.attempted / seconds;
+                result.successfulRps = result.successful / seconds;
+                result.failedRps = result.failed / seconds;
+            }
             report.groups.add(result);
             index++;
         }
@@ -67,6 +73,9 @@ public final class SqlGroupMetricsWriter {
         long successful;
         long failed;
         long incomplete;
+        Double attemptedRps;
+        Double successfulRps;
+        Double failedRps;
         Map<String, Long> errorsByType = Collections.emptyMap();
         Double p50Ms;
         Double p95Ms;
