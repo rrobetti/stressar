@@ -112,4 +112,29 @@ class MachineSchemaMigrationTest {
         assertEquals(document, reopened.queryForObject("SELECT document FROM sql_workloads WHERE id = ?", String.class, id));
         reopened.execute("SHUTDOWN");
     }
+
+    @Test
+    void experimentReferencesSurviveReopeningFileDatabase() {
+        String url = "jdbc:h2:file:" + temp.resolve("experiments") + ";DB_CLOSE_ON_EXIT=FALSE";
+        var db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        migration.execute(db.getDataSource());
+        UUID plan = UUID.randomUUID();
+        UUID environment = UUID.randomUUID();
+        UUID experiment = UUID.randomUUID();
+        db.update("INSERT INTO plans (id, name, duration_seconds, document) VALUES (?, ?, ?, ?)", plan, "plan", 1, "{}");
+        db.update("INSERT INTO environments (id, name, component_count, document) VALUES (?, ?, ?, ?)",
+                environment, "environment", 0, "{}");
+        db.update("INSERT INTO experiments (id, name, plan_id) VALUES (?, ?, ?)", experiment, "experiment", plan);
+        db.update("INSERT INTO experiment_environments (experiment_id, environment_id, position) VALUES (?, ?, ?)",
+                experiment, environment, 0);
+        db.execute("SHUTDOWN");
+        var reopened = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        migration.execute(reopened.getDataSource());
+        assertEquals(plan, reopened.queryForObject("SELECT plan_id FROM experiments WHERE id = ?", UUID.class, experiment));
+        assertEquals(environment, reopened.queryForObject(
+                "SELECT environment_id FROM experiment_environments WHERE experiment_id = ? ORDER BY position",
+                UUID.class, experiment));
+        reopened.execute("SHUTDOWN");
+    }
 }

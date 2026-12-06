@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -91,8 +92,12 @@ class PlanController {
 
     @DeleteMapping("/{id}")
     ResponseEntity<Void> delete(@PathVariable UUID id) {
-        if (db.update("DELETE FROM plans WHERE id = ?", id) == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Plan not found");
+        try {
+            if (db.update("DELETE FROM plans WHERE id = ?", id) == 0) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Plan not found");
+            }
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Plan is referenced by an experiment", e);
         }
         return ResponseEntity.noContent().build();
     }

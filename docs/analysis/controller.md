@@ -136,6 +136,19 @@ The controller cannot yet run these definitions or attach them to plans; for
 the current CLI-only execution and approval requirements, see `docs/CONFIG.md`.
 An exported definition can be copied under `workload.sql` in a CLI YAML config.
 
+The experiments page and authenticated `/api/experiments` API create, list,
+read, update and delete definitions binding a plan to one to 100 distinct,
+ordered environments. A definition has `name`, optional `description`,
+`planId` and `environmentIds`; POST and PUT accept JSON up to 16 KiB.
+Referenced plans and environments cannot be deleted while referenced.
+Updates are transactional; missing references produce a conflict.
+These are local editable references, not immutable execution snapshots:
+changes to a referenced plan or environment affect the definition. Order is
+stored but no execution or comparison semantics are implemented. Saving does
+not reserve machines, validate topology, provision, connect to hosts or run a
+benchmark. Experiment portability and execution are not yet supported; do not
+put secrets in names or descriptions.
+
 The authenticated `GET /api/components` and component catalogue page expose a
 read-only list of initial component type names and categories. Trusted Java SPI
 providers may add catalogue metadata; see `component-catalogue.md`. Entries do

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STRESSAR experiments</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Experiments</h1>
+  <nav class="mb-3"><a href="/">Machine inventory</a> · <a href="/plans.html">Test plans</a> · <a href="/environments.html">Environments</a> · <a href="/sql-workloads.html">SQL workloads</a> · <a href="/components.html">Component catalogue</a></nav>
+  <p class="text-body-secondary">Save a plan and ordered environment references together. These are editable references, not execution snapshots. Execution, reservations, compatibility checks and comparison are not yet supported; saving does not run anything.</p>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <section class="mb-4">
+    <h2>Saved experiments</h2>
+    <div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Plan</th><th>Environments</th><th>Actions</th></tr></thead><tbody id="experiments"></tbody></table></div>
+  </section>
+  <section>
+    <h2 id="editor-title">New experiment</h2>
+    <form id="experiment-form">
+      <label class="form-label" for="name">Name</label>
+      <input id="name" class="form-control mb-2" maxlength="120" required>
+      <label class="form-label" for="description">Description (optional)</label>
+      <textarea id="description" class="form-control mb-2" maxlength="4096"></textarea>
+      <label class="form-label" for="plan">Plan</label>
+      <select id="plan" class="form-select mb-2" required></select>
+      <label class="form-label" for="environment">Environment</label>
+      <div class="input-group mb-2">
+        <select id="environment" class="form-select"></select>
+        <button id="add-environment" type="button" class="btn btn-outline-secondary">Add environment</button>
+      </div>
+      <h3 class="h5">Selected environments</h3>
+      <ol id="selected-environments"></ol>
+      <button id="save" type="submit" class="btn btn-primary" disabled>Save experiment</button>
+      <button id="new" type="button" class="btn btn-outline-secondary">Clear editor</button>
+    </form>
+  </section>
+</main>
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/experiments.js"></script>
+</body>
+</html>

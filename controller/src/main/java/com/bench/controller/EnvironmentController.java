@@ -124,8 +124,12 @@ class EnvironmentController {
 
     @DeleteMapping("/{id}")
     ResponseEntity<Void> delete(@PathVariable UUID id) {
-        if (db.update("DELETE FROM environments WHERE id = ?", id) == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Environment not found");
+        try {
+            if (db.update("DELETE FROM environments WHERE id = ?", id) == 0) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Environment not found");
+            }
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Environment is referenced by an experiment", e);
         }
         return ResponseEntity.noContent().build();
     }

@@ -50,3 +50,18 @@ CREATE TABLE IF NOT EXISTS machine_reservations (
     actor VARCHAR(120) NOT NULL,
     created_at VARCHAR(40) NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS experiments (
+    id UUID PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    description VARCHAR(4096),
+    plan_id UUID NOT NULL REFERENCES plans(id)
+);
+
+CREATE TABLE IF NOT EXISTS experiment_environments (
+    experiment_id UUID NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
+    environment_id UUID NOT NULL REFERENCES environments(id),
+    position INTEGER NOT NULL,
+    PRIMARY KEY (experiment_id, environment_id),
+    UNIQUE (experiment_id, position)
+);
