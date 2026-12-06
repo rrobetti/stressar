@@ -19,7 +19,8 @@ $(function () {
             const table = $('#machines').empty();
             machines.forEach(function (machine) {
                 const row = $('<tr>');
-                [machine.name, machine.host, machine.sshPort, machine.sshUsername].forEach(function (value) {
+                [machine.name, machine.host, machine.sshPort, machine.sshUsername,
+                    machine.labels.join(', '), machine.groups.join(', ')].forEach(function (value) {
                     row.append($('<td>').text(value));
                 });
                 const actions = $('<td>');
@@ -38,6 +39,8 @@ $(function () {
                     $('#host').val(machine.host);
                     $('#port').val(machine.sshPort);
                     $('#username').val(machine.sshUsername);
+                    $('#labels').val(machine.labels.join(', '));
+                    $('#groups').val(machine.groups.join(', '));
                     $('#cancel').removeClass('d-none');
                 }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-secondary me-1">Clone</button>').on('click', function () {
@@ -46,6 +49,8 @@ $(function () {
                     $('#host').val(machine.host);
                     $('#port').val(machine.sshPort);
                     $('#username').val(machine.sshUsername);
+                    $('#labels').val(machine.labels.join(', '));
+                    $('#groups').val(machine.groups.join(', '));
                     $('#cancel').removeClass('d-none');
                 }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-danger">Remove</button>').on('click', function () {
@@ -66,8 +71,10 @@ $(function () {
     $('#machine-form').on('submit', function (event) {
         event.preventDefault();
         error.addClass('d-none');
+        const parseTags = value => value.split(',').map(tag => tag.trim()).filter(Boolean);
         const machine = {name: $('#name').val(), host: $('#host').val(),
-            sshPort: Number($('#port').val()), sshUsername: $('#username').val()};
+            sshPort: Number($('#port').val()), sshUsername: $('#username').val(),
+            labels: parseTags($('#labels').val()), groups: parseTags($('#groups').val())};
         $.ajax({
             url: '/api/machines' + (editing ? '/' + editing : ''),
             method: editing ? 'PUT' : 'POST',

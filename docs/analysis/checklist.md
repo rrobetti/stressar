@@ -9,7 +9,8 @@
 - [x] Add version-checked local open-loop rate updates that retain the running worker pool.
 - [ ] Connect dynamic updates to authenticated agents, synchronized distributed execution and recorded timelines.
 - [x] Add bounded SSH connectivity checks using controller-local keys and existing known hosts.
-- [ ] Machine SSH credential storage, password authentication, permission discovery, reservations, labels and groups.
+- [x] Add machine labels and groups, preserving existing records and older API updates.
+- [ ] Machine SSH credential storage, password authentication, permission discovery and reservations.
 - [ ] Complete detailed security, data model, API and execution design as each phase is implemented.
 - [ ] Phase 1: Java 21 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.
 - [ ] Phase 2: component catalogue, environments, safe provisioning and lifecycle management.

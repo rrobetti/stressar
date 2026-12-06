@@ -22,8 +22,11 @@ single administrator and is not yet a multi-user authorization system.
 The H2 database defaults to `~/.stressar/controller`; make that directory
 accessible only to the controller account and back it up while the server is
 stopped. Use Spring's `spring.datasource.url` configuration to relocate it.
-Only machine name, host, port and SSH username are stored. Credential entry,
-discovery, reservation and provisioning are not implemented.
+Machine name, host, port, SSH username, labels and groups are stored. Labels
+and groups are non-secret simple identifiers (up to 32 entries each, 64
+characters per entry); do not put credentials in them. Existing databases gain
+empty metadata columns on startup. Formal versioned database migrations,
+credential entry, discovery, reservation and provisioning are not implemented.
 
 The UI supports creation, editing, cloning and removal of machine definitions.
 The same functionality is exposed via authenticated `GET` and `POST`

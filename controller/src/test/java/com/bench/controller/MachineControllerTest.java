@@ -40,10 +40,12 @@ class MachineControllerTest {
 
     @Test
     void validatesAndStoresMachineWithoutAcceptingSecrets() throws Exception {
-        String machine = "{\"name\":\"node\",\"host\":\"127.0.0.1\",\"sshPort\":22,\"sshUsername\":\"bench\"}";
+        String machine = "{\"name\":\"node\",\"host\":\"127.0.0.1\",\"sshPort\":22,\"sshUsername\":\"bench\","
+                + "\"labels\":[\"ssd\"],\"groups\":[\"loadgen\"]}";
         String response = mvc.perform(post("/api/machines").with(httpBasic("admin", "test-password-123"))
                         .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(machine))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("node"))
+                .andExpect(jsonPath("$.labels[0]").value("ssd"))
                 .andReturn().getResponse().getContentAsString();
         String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
         mvc.perform(post("/api/machines/" + id + "/connectivity")
@@ -55,8 +57,10 @@ class MachineControllerTest {
                 .andExpect(status().isOk()).andExpect(content().string(containsString(id)));
         mvc.perform(put("/api/machines/" + id).with(httpBasic("admin", "test-password-123"))
                         .with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content(machine.replace("\"node\"", "\"renamed\"")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("renamed"));
+                        .content("{\"name\":\"renamed\",\"host\":\"127.0.0.1\",\"sshPort\":22,\"sshUsername\":\"bench\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("renamed"))
+                .andExpect(jsonPath("$.labels[0]").value("ssd"))
+                .andExpect(jsonPath("$.groups[0]").value("loadgen"));
         mvc.perform(get("/api/machines").with(httpBasic("admin", "test-password-123")))
                 .andExpect(content().string(containsString("renamed")));
         mvc.perform(post("/api/machines").with(httpBasic("admin", "test-password-123")).with(csrf())
@@ -66,6 +70,9 @@ class MachineControllerTest {
         mvc.perform(post("/api/machines").with(httpBasic("admin", "test-password-123")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(machine.replace("127.0.0.1", "host;cmd")))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error", containsString("host")));
+        mvc.perform(post("/api/machines").with(httpBasic("admin", "test-password-123")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(machine.replace("ssd", "bad label")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error", containsString("labels")));
         mvc.perform(delete("/api/machines/" + id).with(httpBasic("admin", "test-password-123")).with(csrf()))
                 .andExpect(status().isNoContent());
         mvc.perform(delete("/api/machines/" + id).with(httpBasic("admin", "test-password-123")).with(csrf()))
