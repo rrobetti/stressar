@@ -18,7 +18,8 @@ import picocli.CommandLine.Command;
         SweepCommand.class,
         OverloadCommand.class,
         EnvSnapshotCommand.class,
-        AggregateCommand.class
+        AggregateCommand.class,
+        PlanCommand.class
     }
 )
 public class BenchmarkCLI implements Runnable {

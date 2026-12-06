@@ -99,6 +99,8 @@ build/install/stressar/bin/bench run \
 
 Comprehensive documentation is available in the `docs/` directory:
 
+- **[Portable plans](docs/analysis/portable-plans.md)** - Validate and convert the initial JSON/YAML test plan subset. Plan execution is not yet supported.
+- **[Orchestration analysis](docs/analysis/architecture.md)** - Proposed architecture and [implementation checklist](docs/analysis/checklist.md).
 - **[DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)** - Single control-node deployment guide (pre-provisioned machines, SSH-based setup, OJP 0.5.1-beta)
 
 - **[ansible/README.md](ansible/README.md)** - Ansible automation (install software, run tests, collect results, generate report)

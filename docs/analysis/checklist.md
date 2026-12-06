@@ -2,6 +2,7 @@
 
 - [x] Inventory existing source, configuration, workload, metrics and Ansible areas.
 - [x] Record initial architectural boundaries and implementation sequence.
+- [x] Add a limited, versioned JSON/YAML plan validator and converter to the existing CLI.
 - [ ] Complete detailed security, data model, API and execution design as each phase is implemented.
 - [ ] Phase 1: Java 21 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.
 - [ ] Phase 2: component catalogue, environments, safe provisioning and lifecycle management.
