@@ -149,6 +149,20 @@ not reserve machines, validate topology, provision, connect to hosts or run a
 benchmark. Experiment portability and execution are not yet supported; do not
 put secrets in names or descriptions.
 
+The experiments page can also capture a local configuration snapshot using
+`POST /api/experiments/{id}/snapshots`. Authenticated
+`GET /api/experiment-snapshots` lists snapshots, `GET /{id}` reads one and
+`DELETE /{id}` deletes it. A snapshot stores the experiment name and
+description, current plan, ordered environments and explicitly selected
+non-secret inventory fields including host and SSH username. Capture uses an
+H2 serializable transaction so concurrent edits do not mix versions. It is
+limited to 16 MiB and survives deletion of the source definitions. Snapshots
+are stored unencrypted in H2 and may contain local addresses and sensitive
+free text; review before sharing. They are not portable exports, execution
+records, approval, validation of readiness or evidence that anything ran.
+They do not yet include SQL workloads, credentials, monitoring configuration,
+actual changes, outcomes, metrics or artifacts. Retention is manual.
+
 The authenticated `GET /api/components` and component catalogue page expose a
 read-only list of initial component type names and categories. Trusted Java SPI
 providers may add catalogue metadata; see `component-catalogue.md`. Entries do

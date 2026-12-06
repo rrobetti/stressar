@@ -65,3 +65,11 @@ CREATE TABLE IF NOT EXISTS experiment_environments (
     PRIMARY KEY (experiment_id, environment_id),
     UNIQUE (experiment_id, position)
 );
+
+CREATE TABLE IF NOT EXISTS experiment_snapshots (
+    id UUID PRIMARY KEY,
+    experiment_id UUID NOT NULL,
+    experiment_name VARCHAR(120) NOT NULL,
+    captured_at VARCHAR(40) NOT NULL,
+    document CLOB NOT NULL
+);

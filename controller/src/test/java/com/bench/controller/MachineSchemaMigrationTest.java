@@ -137,4 +137,23 @@ class MachineSchemaMigrationTest {
                 UUID.class, experiment));
         reopened.execute("SHUTDOWN");
     }
+
+    @Test
+    void experimentSnapshotsSurviveReopeningFileDatabase() {
+        String url = "jdbc:h2:file:" + temp.resolve("snapshots") + ";DB_CLOSE_ON_EXIT=FALSE";
+        var db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        migration.execute(db.getDataSource());
+        UUID snapshot = UUID.randomUUID();
+        UUID experiment = UUID.randomUUID();
+        db.update("INSERT INTO experiment_snapshots (id, experiment_id, experiment_name, captured_at, document) "
+                        + "VALUES (?, ?, ?, ?, ?)", snapshot, experiment, "test", "2026-01-01T00:00:00.000000000Z",
+                "{\"schemaVersion\":1}");
+        db.execute("SHUTDOWN");
+        var reopened = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        migration.execute(reopened.getDataSource());
+        assertEquals("{\"schemaVersion\":1}", reopened.queryForObject(
+                "SELECT document FROM experiment_snapshots WHERE id = ?", String.class, snapshot));
+        reopened.execute("SHUTDOWN");
+    }
 }

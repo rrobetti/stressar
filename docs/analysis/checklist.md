@@ -33,6 +33,7 @@
 - [x] Import/export basic portable environments in JSON/YAML with explicit machine-role remapping.
 - [x] Preview editor component assignments and directed links using an interactive topology chart and text alternative.
 - [x] Persist and edit local experiment definitions referencing one plan and ordered environments, protecting referenced definitions from deletion.
+- [x] Capture and retain local, immutable plan/environment/inventory configuration snapshots with concurrent-edit isolation.
 - [x] Preview the legacy Ansible inventory groups for supported assignments, with explicit omissions and safety warnings.
 - [ ] Implement provisioning providers, component schemas, supported versions and lifecycle operations.
 - [ ] Implement visual topology editing and compatibility validation, and expand portability for future environment configuration.

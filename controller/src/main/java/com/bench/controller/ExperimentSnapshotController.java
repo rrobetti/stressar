@@ -1,0 +1,138 @@
+package com.bench.controller;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api")
+class ExperimentSnapshotController {
+    private static final long MAX_DOCUMENT_BYTES = 16L * 1024 * 1024;
+    private static final DateTimeFormatter TIMESTAMP = new DateTimeFormatterBuilder().appendInstant(9).toFormatter();
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+
+    ExperimentSnapshotController(JdbcTemplate db, ObjectMapper json) {
+        this.db = db;
+        this.json = json;
+    }
+
+    record Summary(UUID id, UUID experimentId, String experimentName, String capturedAt) {}
+    record Source(UUID id, String name, String description, UUID planId) {}
+    record Machine(UUID id, String name, String host, int sshPort, String sshUsername,
+                   JsonNode labels, JsonNode groups) {}
+    record Environment(UUID id, JsonNode definition, List<Machine> machines) {}
+    record Snapshot(int schemaVersion, UUID id, String capturedAt, Source experiment,
+                    JsonNode plan, List<Environment> environments) {}
+    private record ExperimentRow(UUID id, String name, String description, UUID planId, String plan) {}
+
+    @GetMapping("/experiment-snapshots")
+    List<Summary> list() {
+        return db.query("SELECT id, experiment_id, experiment_name, captured_at FROM experiment_snapshots "
+                        + "ORDER BY captured_at DESC, id",
+                (rs, row) -> new Summary(rs.getObject("id", UUID.class), rs.getObject("experiment_id", UUID.class),
+                        rs.getString("experiment_name"), rs.getString("captured_at")));
+    }
+
+    @GetMapping("/experiment-snapshots/{id}")
+    JsonNode get(@PathVariable UUID id) {
+        List<String> rows = db.query("SELECT document FROM experiment_snapshots WHERE id = ?",
+                (rs, row) -> rs.getString(1), id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Snapshot not found");
+        return parseStoredJson(rows.get(0));
+    }
+
+    @PostMapping("/experiments/{id}/snapshots")
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    ResponseEntity<Summary> create(@PathVariable UUID id) throws JsonProcessingException {
+        String capturedAt = TIMESTAMP.format(Instant.now());
+        List<ExperimentRow> experiments = db.query(
+                "SELECT e.id, e.name, e.description, e.plan_id, p.document FROM experiments e "
+                        + "JOIN plans p ON p.id = e.plan_id WHERE e.id = ?",
+                (rs, row) -> new ExperimentRow(rs.getObject("id", UUID.class), rs.getString("name"),
+                        rs.getString("description"), rs.getObject("plan_id", UUID.class), rs.getString("document")), id);
+        if (experiments.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Experiment not found");
+        ExperimentRow experiment = experiments.get(0);
+        List<UUID> environmentIds = db.query(
+                "SELECT environment_id FROM experiment_environments WHERE experiment_id = ? ORDER BY position",
+                (rs, row) -> rs.getObject(1, UUID.class), id);
+        if (environmentIds.isEmpty()) throw new IllegalStateException("Stored experiment has no environments");
+
+        long bytes = size(experiment.plan());
+        List<Environment> environments = new ArrayList<>();
+        for (UUID environmentId : environmentIds) {
+            String definition = db.queryForObject("SELECT document FROM environments WHERE id = ?",
+                    String.class, environmentId);
+            if (definition == null) throw new IllegalStateException("Stored environment has no definition");
+            bytes += size(definition);
+            if (bytes > MAX_DOCUMENT_BYTES)
+                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Snapshot exceeds 16 MiB");
+            List<Machine> machines = db.query(
+                    "SELECT m.id, m.name, m.host, m.ssh_port, m.ssh_username, m.labels, m.machine_groups "
+                            + "FROM environment_machines em JOIN machines m ON m.id = em.machine_id "
+                            + "WHERE em.environment_id = ? ORDER BY m.id",
+                    (rs, row) -> new Machine(rs.getObject("id", UUID.class), rs.getString("name"),
+                            rs.getString("host"), rs.getInt("ssh_port"), rs.getString("ssh_username"),
+                            parseStoredJson(rs.getString("labels")), parseStoredJson(rs.getString("machine_groups"))),
+                    environmentId);
+            for (Machine machine : machines) {
+                bytes += size(machine.name()) + size(machine.host()) + size(machine.sshUsername())
+                        + size(machine.labels().toString()) + size(machine.groups().toString());
+                if (bytes > MAX_DOCUMENT_BYTES)
+                    throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Snapshot exceeds 16 MiB");
+            }
+            environments.add(new Environment(environmentId, parseStoredJson(definition), machines));
+        }
+        UUID snapshotId = UUID.randomUUID();
+        Snapshot snapshot = new Snapshot(1, snapshotId, capturedAt,
+                new Source(id, experiment.name(), experiment.description(), experiment.planId()),
+                parseStoredJson(experiment.plan()), environments);
+        String document = json.writeValueAsString(snapshot);
+        if (size(document) > MAX_DOCUMENT_BYTES)
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Snapshot exceeds 16 MiB");
+        db.update("INSERT INTO experiment_snapshots (id, experiment_id, experiment_name, captured_at, document) "
+                        + "VALUES (?, ?, ?, ?, ?)", snapshotId, id, experiment.name(), capturedAt, document);
+        return ResponseEntity.status(HttpStatus.CREATED).body(new Summary(snapshotId, id, experiment.name(), capturedAt));
+    }
+
+    @DeleteMapping("/experiment-snapshots/{id}")
+    ResponseEntity<Void> delete(@PathVariable UUID id) {
+        if (db.update("DELETE FROM experiment_snapshots WHERE id = ?", id) == 0)
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Snapshot not found");
+        return ResponseEntity.noContent().build();
+    }
+
+    private JsonNode parseStoredJson(String document) {
+        try {
+            JsonNode result = json.readTree(document);
+            if (result == null) throw new IllegalStateException("Empty stored JSON");
+            return result;
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Invalid stored JSON", e);
+        }
+    }
+
+    private static int size(String text) {
+        return text.getBytes(StandardCharsets.UTF_8).length;
+    }
+}

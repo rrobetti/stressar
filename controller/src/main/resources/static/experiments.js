@@ -71,10 +71,32 @@ $(function () {
                     .on('click', function () { loadForEditing(false); }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-secondary me-1">Clone</button>')
                     .on('click', function () { loadForEditing(true); }).appendTo(actions);
+                $('<button type="button" class="btn btn-sm btn-outline-secondary me-1">Capture configuration</button>')
+                    .on('click', function () {
+                        request('/api/experiments/' + item.id + '/snapshots', 'POST').done(loadSnapshots).fail(showError);
+                    }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-danger">Remove</button>').on('click', function () {
                     if (window.confirm('Remove this experiment definition?'))
                         request('/api/experiments/' + item.id, 'DELETE').done(loadExperiments).fail(showError);
                 }).appendTo(actions);
+                row.append(actions).appendTo(table);
+            });
+        }).fail(showError);
+    }
+
+    function loadSnapshots() {
+        $.getJSON('/api/experiment-snapshots').done(function (items) {
+            const table = $('#snapshots').empty();
+            items.forEach(function (item) {
+                const row = $('<tr>').append($('<td>').text(item.experimentName), $('<td>').text(item.capturedAt));
+                const actions = $('<td>');
+                $('<a class="btn btn-sm btn-outline-primary me-1">View JSON</a>')
+                    .attr('href', '/api/experiment-snapshots/' + item.id).appendTo(actions);
+                $('<button type="button" class="btn btn-sm btn-outline-danger">Delete snapshot</button>')
+                    .on('click', function () {
+                        if (window.confirm('Delete this configuration snapshot?'))
+                            request('/api/experiment-snapshots/' + item.id, 'DELETE').done(loadSnapshots).fail(showError);
+                    }).appendTo(actions);
                 row.append(actions).appendTo(table);
             });
         }).fail(showError);
@@ -116,6 +138,7 @@ $(function () {
             environments.forEach(env => envSelect.append($('<option>').val(env.id).text(env.name)));
             $('#save').prop('disabled', false);
             loadExperiments();
+            loadSnapshots();
         }).fail(showError);
     }).fail(showError);
 });

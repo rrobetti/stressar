@@ -10,11 +10,16 @@
 <main class="container py-4">
   <h1>Experiments</h1>
   <nav class="mb-3"><a href="/">Machine inventory</a> · <a href="/plans.html">Test plans</a> · <a href="/environments.html">Environments</a> · <a href="/sql-workloads.html">SQL workloads</a> · <a href="/components.html">Component catalogue</a></nav>
-  <p class="text-body-secondary">Save a plan and ordered environment references together. These are editable references, not execution snapshots. Execution, reservations, compatibility checks and comparison are not yet supported; saving does not run anything.</p>
+  <p class="text-body-secondary">Save a plan and ordered environment references together, then optionally capture their current configuration. Snapshots are not executions or portable exports. Execution, reservations, compatibility checks and comparison are not yet supported; saving or capturing does not run anything.</p>
   <div id="error" class="alert alert-danger d-none" role="alert"></div>
   <section class="mb-4">
     <h2>Saved experiments</h2>
     <div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Plan</th><th>Environments</th><th>Actions</th></tr></thead><tbody id="experiments"></tbody></table></div>
+  </section>
+  <section class="mb-4">
+    <h2>Configuration snapshots</h2>
+    <p>Snapshots retain local machine targets and descriptions; do not share them without review. They remain after their experiment is deleted.</p>
+    <div class="table-responsive"><table class="table"><thead><tr><th>Experiment</th><th>Captured at (UTC)</th><th>Actions</th></tr></thead><tbody id="snapshots"></tbody></table></div>
   </section>
   <section>
     <h2 id="editor-title">New experiment</h2>
