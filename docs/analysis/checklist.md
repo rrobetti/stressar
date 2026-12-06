@@ -21,8 +21,9 @@
 - [x] Expose a read-only catalogue of component type names through the API and UI, extensible by explicitly trusted metadata providers.
 - [x] Persist basic environment definitions, component-to-machine assignments and directed links; prevent deletion of referenced machines.
 - [x] Import/export basic portable environments in JSON/YAML with explicit machine-role remapping.
+- [x] Preview editor component assignments and directed links using an interactive topology chart and text alternative.
 - [ ] Implement provisioning providers, component schemas, supported versions and lifecycle operations.
-- [ ] Implement topology visualization and compatibility validation, and expand portability for future environment configuration.
+- [ ] Implement visual topology editing and compatibility validation, and expand portability for future environment configuration.
 - [ ] Complete detailed security, data model, API and execution design as each phase is implemented.
 - [ ] Phase 1: Java 21 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.
 - [ ] Phase 2: component catalogue, environments, safe provisioning and lifecycle management.

@@ -43,8 +43,17 @@
     <button type="button" id="add-link" class="btn btn-outline-secondary mb-3">Add link</button>
     <div><button class="btn btn-primary" type="submit">Save environment</button></div>
   </form>
+  <section class="mt-4">
+    <h2>Topology preview</h2>
+    <p>Shows the current editor contents, not verified connectivity or compatibility. Drag nodes or zoom to explore.</p>
+    <div id="topology-warning" class="alert alert-warning d-none" role="status"></div>
+    <div id="topology" role="img" aria-label="Topology preview of component assignments and directed links" style="width: 100%; height: 420px"></div>
+    <h3 class="h5">Topology text alternative</h3>
+    <ul id="topology-text"></ul>
+  </section>
 </main>
 <script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/webjars/echarts/5.6.0/dist/echarts.min.js"></script>
 <script src="/environments.js"></script>
 </body>
 </html>

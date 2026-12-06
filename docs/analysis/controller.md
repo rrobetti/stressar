@@ -1,8 +1,8 @@
 # Controller foundation
 
 The separate `controller` Gradle project uses Java 21 and Spring Boot 3.5.7
-with Spring-managed dependency versions, H2 file storage, Bootstrap 5.3.8 and
-jQuery 3.7.1. The existing benchmark CLI remains in the root project and
+with Spring-managed dependency versions, H2 file storage, Bootstrap 5.3.8,
+jQuery 3.7.1 and Apache ECharts 5.6.0. The existing benchmark CLI remains in the root project and
 continues targeting Java 11. Build both with Java 21:
 
 ```sh
@@ -112,8 +112,11 @@ controller; this local representation must not be shared across controllers.
 The portable API and UI export a separate JSON or YAML representation that
 replaces machine IDs with role names. Import validates the document, then
 requires an explicit mapping of every role to a distinct registered machine.
-Components sharing a role remain colocated. Compatibility checks, topology
-visualization, provisioning and execution are not implemented.
+Components sharing a role remain colocated. The editor previews its current
+assignments and directed links in an interactive chart with a text alternative;
+positions are not saved and edits are made in the form. The chart does not
+validate connectivity or compatibility. Visual topology editing, compatibility
+checks, provisioning and execution are not implemented.
 
 Portable exports are `GET /api/environments/{id}/portable` (JSON) and
 `GET /api/environments/{id}/portable.yaml` (YAML). Submit either format to

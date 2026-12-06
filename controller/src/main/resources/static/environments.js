@@ -5,6 +5,8 @@ $(function () {
     let types = [];
     let imported = null;
     let importGeneration = 0;
+    let topologyTimer;
+    const topology = window.echarts ? window.echarts.init(document.getElementById('topology')) : null;
 
     function showError(xhr) {
         $('#error').text((xhr.responseJSON && xhr.responseJSON.error) || ('Request failed (' + xhr.status + ').'))
@@ -18,6 +20,63 @@ $(function () {
 
     function option(select, value, label) {
         select.append($('<option>').val(value).text(label));
+    }
+
+    function scheduleTopology() {
+        window.clearTimeout(topologyTimer);
+        topologyTimer = window.setTimeout(renderTopology, 100);
+    }
+
+    function renderTopology() {
+        const nodes = [];
+        const identifiers = new Map();
+        const text = $('#topology-text').empty();
+        $('#assignments > div').each(function (index) {
+            const row = $(this);
+            const id = row.find('.component-id').val();
+            const type = row.find('.component-type option:selected').text();
+            const machine = row.find('.component-machine option:selected').text();
+            const label = (id || '(unnamed)') + '\n' + type + '\n' + machine;
+            nodes.push({id: 'node-' + index, name: label, symbolSize: 45});
+            if (id) {
+                if (!identifiers.has(id)) identifiers.set(id, []);
+                identifiers.get(id).push('node-' + index);
+            }
+            text.append($('<li>').text('Component ' + (id || '(unnamed)') + ': ' + type + '; ' + machine));
+        });
+        const edges = [];
+        const seenEdges = new Set();
+        let omitted = false;
+        $('#links > div').each(function () {
+            const from = $(this).find('.link-from').val();
+            const to = $(this).find('.link-to').val();
+            text.append($('<li>').text('Link: ' + (from || '(unset)') + ' -> ' + (to || '(unset)')));
+            if (from && to && from !== to && identifiers.has(from) && identifiers.has(to)
+                    && identifiers.get(from).length === 1 && identifiers.get(to).length === 1) {
+                const source = identifiers.get(from)[0];
+                const target = identifiers.get(to)[0];
+                const key = source + ':' + target;
+                if (seenEdges.has(key)) omitted = true;
+                else {
+                    seenEdges.add(key);
+                    edges.push({source: source, target: target});
+                }
+            } else {
+                omitted = true;
+            }
+        });
+        const duplicate = Array.from(identifiers.values()).some(ids => ids.length > 1);
+        let warning = '';
+        if (!topology) warning = 'Topology chart unavailable; the text alternative and editor remain usable.';
+        else if (duplicate || omitted) warning = 'Incomplete, ambiguous or invalid links are omitted from the chart. Fix duplicate component IDs and links before saving.';
+        $('#topology-warning').text(warning).toggleClass('d-none', !warning);
+        if (topology) {
+            topology.setOption({animation: false, tooltip: {show: false}, series: [{
+                type: 'graph', layout: 'circular', roam: true, draggable: true, data: nodes, links: edges,
+                edgeSymbol: ['none', 'arrow'], edgeSymbolSize: 10,
+                label: {show: true, position: 'bottom'}, lineStyle: {width: 2, opacity: 0.8}
+            }]}, true);
+        }
     }
 
     function assignmentRow(assignment) {
@@ -41,8 +100,9 @@ $(function () {
         row.append($('<div class="col-md-2">').append(id), $('<div class="col-md-3">').append(type),
             $('<div class="col-md-3">').append(machine), $('<div class="col-md-2">').append(version),
             $('<div class="col-md-2">').append($('<button type="button" class="btn btn-outline-danger">Remove</button>')
-                .on('click', function () { row.remove(); })));
+                .on('click', function () { row.remove(); scheduleTopology(); })));
         $('#assignments').append(row);
+        scheduleTopology();
     }
 
     function linkRow(link) {
@@ -51,8 +111,9 @@ $(function () {
         const to = $('<input class="form-control link-to" aria-label="Destination component ID" placeholder="Destination component ID" maxlength="64" required>').val(link.to);
         row.append($('<div class="col-md-3">').append(from), $('<div class="col-md-3">').append(to),
             $('<div class="col-md-2">').append($('<button type="button" class="btn btn-outline-danger">Remove</button>')
-                .on('click', function () { row.remove(); })));
+                .on('click', function () { row.remove(); scheduleTopology(); })));
         $('#links').append(row);
+        scheduleTopology();
     }
 
     function editor(document, id) {
@@ -63,6 +124,7 @@ $(function () {
         $('#assignments, #links').empty();
         (document.components || []).forEach(assignmentRow);
         (document.links || []).forEach(linkRow);
+        scheduleTopology();
     }
 
     function loadEnvironments() {
@@ -97,6 +159,8 @@ $(function () {
     }
 
     $('#new').on('click', function () { editor({}, null); });
+    $('#environment-form').on('input change', scheduleTopology);
+    $(window).on('resize', function () { if (topology) topology.resize(); });
     $('#add-assignment').on('click', function () { assignmentRow({}); });
     $('#add-link').on('click', function () { linkRow({}); });
     $('#environment-form').on('submit', function (event) {
@@ -166,6 +230,7 @@ $(function () {
             .always(function () { button.prop('disabled', false); });
     });
     $('#environment-form :input, #import-file').prop('disabled', true);
+    scheduleTopology();
     $.when($.getJSON('/api/csrf'), $.getJSON('/api/machines'), $.getJSON('/api/components'))
         .done(function (token, inventory, catalogue) {
             csrf = token[0];
