@@ -147,6 +147,10 @@ class MachineController {
                 Integer.class, id) > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Release the reservation before changing the SSH target");
         }
+        if (targetChanged && db.queryForObject("SELECT COUNT(*) FROM machine_credentials WHERE machine_id = ?",
+                Integer.class, id) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Delete stored credentials before changing the SSH target");
+        }
         int rows = db.update("UPDATE machines SET name = ?, host = ?, ssh_port = ?, ssh_username = ?, "
                         + "labels = COALESCE(?, labels), machine_groups = COALESCE(?, machine_groups), "
                         + "target_version = target_version + ? WHERE id = ?",

@@ -26,7 +26,7 @@ Machine name, host, port, SSH username, labels and groups are stored. Labels
 and groups are non-secret simple identifiers (up to 32 entries each, 64
 characters per entry); do not put credentials in them. Existing databases gain
 empty metadata columns on startup. Formal versioned database migrations,
-credential entry, discovery history and provisioning are not implemented.
+discovery history and provisioning are not implemented.
 
 The UI supports creation, editing, cloning and removal of machine definitions.
 The same functionality is exposed via authenticated `GET` and `POST`
@@ -35,8 +35,33 @@ use HTTP Basic authentication; obtain a CSRF token from `GET /api/csrf`, retain
 the session cookie and send the returned token in the returned header name for
 modifying requests. These are management credentials and must only be sent over
 a trusted, encrypted connection. Unknown JSON fields are rejected, including
-password fields. The controller does not yet implement credential storage or
-export and must not be used to store secrets in machine names.
+password fields. Never put secrets in machine names or other inventory fields.
+
+Machine credentials can be entered separately in the inventory UI or through
+authenticated, CSRF-protected `PUT /api/machines/{id}/credentials/{kind}`.
+Supported kinds are `SSH_PASSWORD`, `SSH_PRIVATE_KEY`, `SSH_KEY_PASSPHRASE`,
+and `SUDO_PASSWORD`. Set `STRESSAR_CREDENTIALS_MASTER_KEY` to a securely
+generated, base64-encoded random 32-byte key (for example, generate one with
+`openssl rand -base64 32` and deliver it through a secret manager). Keep it
+outside the database and source control, restrict access, and back it up
+securely: losing it makes stored credentials unrecoverable. Invalid keys prevent
+startup; missing or mismatched keys prevent writes. Key rotation is not yet
+supported.
+
+The vault encrypts each value with AES-256-GCM and binds it to the machine ID
+and credential kind. `GET /api/machines/{id}/credentials` returns only the key
+status, target, versions and configured kinds, never the secret. PUT takes
+`secret`, `targetVersion` and `expectedRevision`; DELETE on the same kind
+takes the latter two as query parameters. Reload the status after a conflict.
+Changing host, port or username requires deleting all credentials first;
+deleting a machine deletes its credential rows. Credentials are excluded from
+snapshots and are not copied when cloning machines.
+
+Encryption does not protect against a compromised controller or access to both
+the database and master key. Plaintext may remain in browser, JVM or request
+handling memory; database pages, transaction logs and backups are not securely
+erased on deletion. Do not log request bodies. Stored credentials are **not
+yet used** by SSH checks, discovery or provisioning.
 
 The **Test SSH** action and `POST /api/machines/{id}/connectivity` run a bounded
 OpenSSH check using the controller account's default SSH keys or agent. OpenSSH

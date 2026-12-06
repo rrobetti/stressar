@@ -11,9 +11,29 @@
   <button id="logout" class="btn btn-outline-secondary float-end" type="button">Sign out</button>
   <h1>Machine inventory</h1>
   <nav class="mb-3"><a href="/plans.html">Test plans</a> · <a href="/sql-workloads.html">SQL workloads</a> · <a href="/components.html">Component catalogue</a> · <a href="/environments.html">Environments</a> · <a href="/experiments.html">Experiments</a> · <a href="/monitoring.html">Monitoring</a></nav>
-  <p class="text-body-secondary">Register existing machines, test SSH, check noninteractive sudo and save basic host discovery using the controller's keys and known hosts. Reservations are manual and apply only to this inventory record; they do not prove machine availability or stop other processes. Do not put secrets in reservation purposes. Credential storage and provisioning are not yet supported.</p>
+  <p class="text-body-secondary">Register existing machines, test SSH, check noninteractive sudo and save basic host discovery using the controller's keys and known hosts. Reservations are manual and apply only to this inventory record; they do not prove machine availability or stop other processes. Stored credentials are not yet used by SSH or provisioning. Delete stored credentials before changing a machine's SSH target.</p>
   <div id="error" class="alert alert-danger d-none" role="alert"></div>
   <div id="notice" class="alert alert-success d-none" role="status"></div>
+  <section id="credential-section" class="card mb-4 d-none">
+    <div class="card-body">
+      <h2 class="h5" id="credential-title"></h2>
+      <p>Credentials are write-only. Private keys are visible while entered. They are encrypted at rest but are not yet used for connections.</p>
+      <p id="credential-status" role="status"></p>
+      <ul id="credential-list"></ul>
+      <form id="credential-form" autocomplete="off">
+        <label for="credential-kind" class="form-label">Credential type</label>
+        <select id="credential-kind" class="form-select mb-2">
+          <option value="SSH_PASSWORD">SSH password</option><option value="SSH_PRIVATE_KEY">SSH private key</option>
+          <option value="SSH_KEY_PASSPHRASE">SSH key passphrase</option><option value="SUDO_PASSWORD">Sudo password</option>
+        </select>
+        <label for="credential-secret" class="form-label" id="credential-secret-label">Secret</label>
+        <input id="credential-secret" class="form-control mb-2" type="password" autocomplete="new-password">
+        <textarea id="credential-private-key" class="form-control mb-2 d-none" rows="5" aria-label="Private key" autocomplete="off"></textarea>
+        <button id="credential-save" class="btn btn-primary" type="submit">Store or replace</button>
+        <button id="credential-close" class="btn btn-outline-secondary" type="button">Close</button>
+      </form>
+    </div>
+  </section>
   <section id="discovery" class="card mb-4 d-none" aria-live="polite">
     <div class="card-body"><h2 class="h5" id="discovery-title"></h2><dl id="discovery-details" class="row mb-0"></dl></div>
   </section>

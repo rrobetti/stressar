@@ -9,11 +9,27 @@ CREATE TABLE IF NOT EXISTS machines (
 ALTER TABLE machines ADD COLUMN IF NOT EXISTS labels VARCHAR(4096) DEFAULT '[]' NOT NULL;
 ALTER TABLE machines ADD COLUMN IF NOT EXISTS machine_groups VARCHAR(4096) DEFAULT '[]' NOT NULL;
 ALTER TABLE machines ADD COLUMN IF NOT EXISTS target_version BIGINT DEFAULT 0 NOT NULL;
+ALTER TABLE machines ADD COLUMN IF NOT EXISTS credential_revision BIGINT DEFAULT 0 NOT NULL;
 
 CREATE TABLE IF NOT EXISTS machine_discoveries (
     machine_id UUID PRIMARY KEY REFERENCES machines(id) ON DELETE CASCADE,
     captured_at VARCHAR(40) NOT NULL,
     details CLOB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS credential_vault (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    verifier VARBINARY(32)
+);
+INSERT INTO credential_vault (id, verifier)
+SELECT 1, NULL WHERE NOT EXISTS (SELECT 1 FROM credential_vault WHERE id = 1);
+
+CREATE TABLE IF NOT EXISTS machine_credentials (
+    machine_id UUID NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+    kind VARCHAR(32) NOT NULL,
+    nonce VARBINARY(12) NOT NULL,
+    ciphertext VARBINARY(65552) NOT NULL,
+    PRIMARY KEY (machine_id, kind)
 );
 
 CREATE TABLE IF NOT EXISTS plans (

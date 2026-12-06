@@ -2,6 +2,8 @@ $(function () {
     let csrf;
     let editing = null;
     let loadGeneration = 0;
+    let credentialGeneration = 0;
+    let credentialState = null;
     const error = $('#error');
 
     function showError(xhr) {
@@ -14,6 +16,92 @@ $(function () {
         $('#machine-form')[0].reset();
         $('#cancel').addClass('d-none');
     }
+
+    function clearCredentialInputs() {
+        $('#credential-secret, #credential-private-key').val('');
+    }
+
+    function closeCredentials() {
+        credentialGeneration++;
+        credentialState = null;
+        clearCredentialInputs();
+        $('#credential-section').addClass('d-none');
+    }
+
+    function loadCredentials(machine) {
+        const generation = ++credentialGeneration;
+        credentialState = null;
+        clearCredentialInputs();
+        $.getJSON('/api/machines/' + machine.id + '/credentials').done(function (state) {
+            if (generation !== credentialGeneration) return;
+            if (!Number.isSafeInteger(state.targetVersion) || !Number.isSafeInteger(state.credentialRevision)) {
+                error.text('Credential versions are too large for this browser; use the API.').removeClass('d-none');
+                return;
+            }
+            credentialState = {machine: machine, targetVersion: state.targetVersion, revision: state.credentialRevision};
+            $('#credential-title').text('Credentials: ' + machine.name + ' (' + state.sshUsername + '@'
+                + state.host + ':' + state.sshPort + ')');
+            $('#credential-status').text('Vault key status: ' + state.keyStatus);
+            $('#credential-section button').prop('disabled', false);
+            $('#credential-save').prop('disabled', state.keyStatus !== 'READY');
+            const list = $('#credential-list').empty();
+            state.kinds.forEach(function (kind) {
+                const item = $('<li>').append(document.createTextNode(kind + ' '));
+                $('<button type="button" class="btn btn-sm btn-outline-danger">Delete</button>').on('click', function () {
+                    if (!credentialState || !window.confirm('Delete stored ' + kind + '?')) return;
+                    const current = credentialState;
+                    const currentGeneration = credentialGeneration;
+                    $('#credential-section button').not('#credential-close').prop('disabled', true);
+                    $.ajax({url: '/api/machines/' + current.machine.id + '/credentials/' + kind,
+                        method: 'DELETE', headers: {[csrf.headerName]: csrf.token},
+                        data: {targetVersion: current.targetVersion, expectedRevision: current.revision}})
+                        .done(function () {
+                            if (currentGeneration === credentialGeneration) loadCredentials(current.machine);
+                        }).fail(function (xhr) {
+                            if (currentGeneration === credentialGeneration) { showError(xhr); loadCredentials(current.machine); }
+                        }).always(function () {
+                            if (currentGeneration === credentialGeneration) $('#credential-section button').prop('disabled', false);
+                        });
+                }).appendTo(item);
+                item.appendTo(list);
+            });
+            $('#credential-close').prop('disabled', false);
+            $('#credential-section').removeClass('d-none');
+        }).fail(function (xhr) {
+            if (generation === credentialGeneration) { closeCredentials(); showError(xhr); }
+        });
+    }
+
+    $('#credential-kind').on('change', function () {
+        clearCredentialInputs();
+        const privateKey = $(this).val() === 'SSH_PRIVATE_KEY';
+        $('#credential-secret, #credential-secret-label').toggleClass('d-none', privateKey);
+        $('#credential-private-key').toggleClass('d-none', !privateKey);
+    });
+    $('#credential-close').on('click', closeCredentials);
+    $('#credential-form').on('submit', function (event) {
+        event.preventDefault();
+        if (!credentialState) return;
+        const current = credentialState;
+        const generation = credentialGeneration;
+        const kind = $('#credential-kind').val();
+        const secret = kind === 'SSH_PRIVATE_KEY' ? $('#credential-private-key').val() : $('#credential-secret').val();
+        if (!secret) {
+            error.text('Credential must not be empty.').removeClass('d-none');
+            return;
+        }
+        const body = JSON.stringify({secret: secret, targetVersion: current.targetVersion, expectedRevision: current.revision});
+        clearCredentialInputs();
+        $('#credential-section button').not('#credential-close').prop('disabled', true);
+        $.ajax({url: '/api/machines/' + current.machine.id + '/credentials/' + kind, method: 'PUT',
+            headers: {[csrf.headerName]: csrf.token}, contentType: 'application/json', data: body})
+            .done(function () { if (generation === credentialGeneration) loadCredentials(current.machine); })
+            .fail(function (xhr) {
+                if (generation === credentialGeneration) { showError(xhr); loadCredentials(current.machine); }
+            }).always(function () {
+                if (generation === credentialGeneration) $('#credential-section button').prop('disabled', false);
+            });
+    });
 
     function renderDiscovery(machine, result, capturedAt) {
         const fields = [['OS', 'os'], ['Kernel', 'kernel'], ['Architecture', 'architecture'],
@@ -134,6 +222,10 @@ $(function () {
                     $('#groups').val(machine.groups.join(', '));
                     $('#cancel').removeClass('d-none');
                 }).appendTo(actions);
+                $('<button type="button" class="btn btn-sm btn-outline-secondary me-1">Credentials</button>').on('click', function () {
+                    error.addClass('d-none');
+                    loadCredentials(machine);
+                }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-secondary me-1">Clone</button>').on('click', function () {
                     editing = null;
                     $('#name').val(machine.name + ' copy');
@@ -145,9 +237,12 @@ $(function () {
                     $('#cancel').removeClass('d-none');
                 }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-danger">Remove</button>').on('click', function () {
-                    if (!window.confirm('Remove this machine definition?')) return;
+                    if (!window.confirm('Remove this machine definition and its stored credentials?')) return;
                     $.ajax({url: '/api/machines/' + machine.id, method: 'DELETE', headers: {[csrf.headerName]: csrf.token}})
-                        .done(function () { $('#discovery').addClass('d-none'); loadMachines(); }).fail(showError);
+                        .done(function () {
+                            if (credentialState && credentialState.machine.id === machine.id) closeCredentials();
+                            $('#discovery').addClass('d-none'); loadMachines();
+                        }).fail(showError);
                 }).appendTo(actions);
                 row.append(actions).appendTo(table);
             });
@@ -166,13 +261,17 @@ $(function () {
         const machine = {name: $('#name').val(), host: $('#host').val(),
             sshPort: Number($('#port').val()), sshUsername: $('#username').val(),
             labels: parseTags($('#labels').val()), groups: parseTags($('#groups').val())};
+        const editingId = editing;
         $.ajax({
             url: '/api/machines' + (editing ? '/' + editing : ''),
             method: editing ? 'PUT' : 'POST',
             headers: {[csrf.headerName]: csrf.token},
             contentType: 'application/json',
             data: JSON.stringify(machine)
-        }).done(function () { $('#discovery').addClass('d-none'); resetForm(); loadMachines(); }).fail(showError);
+        }).done(function () {
+            if (credentialState && credentialState.machine.id === editingId) closeCredentials();
+            $('#discovery').addClass('d-none'); resetForm(); loadMachines();
+        }).fail(showError);
     });
     $.getJSON('/api/csrf').done(function (token) { csrf = token; loadMachines(); }).fail(showError);
 });

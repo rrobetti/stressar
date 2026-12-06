@@ -30,7 +30,8 @@
 - [x] Attribute open-loop dispatch diagnostics to the selected phase; retain shutdown loss counts across phases.
 - [ ] Address phase-boundary attribution and synchronization between cumulative and interval collectors.
 - [x] Add persistent manual, per-inventory-record reservations with exclusive acquisition and stale-release protection.
-- [ ] Machine SSH credential storage, password authentication, broader permission discovery and execution-managed reservations.
+- [x] Add encrypted-at-rest, write-only machine credential storage with version-checked updates.
+- [ ] Use stored credentials for SSH and sudo, add broader permission discovery and execution-managed reservations.
 - [x] Expose a read-only catalogue of component type names through the API and UI, extensible by explicitly trusted metadata providers.
 - [x] Persist basic environment definitions, component-to-machine assignments and directed links; prevent deletion of referenced machines.
 - [x] Import/export basic portable environments in JSON/YAML with explicit machine-role remapping.

@@ -14,6 +14,8 @@ import java.util.Map;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MachineSchemaMigrationTest {
     @TempDir Path temp;
@@ -126,6 +128,32 @@ class MachineSchemaMigrationTest {
         migration.execute(reopened.getDataSource());
         assertEquals("http://localhost:9090",
                 reopened.queryForObject("SELECT prometheus_url FROM monitoring_profiles WHERE id = ?", String.class, id));
+        reopened.execute("SHUTDOWN");
+    }
+
+    @Test
+    void encryptedCredentialsAndVerifierSurviveReopeningFileDatabase() throws Exception {
+        String url = "jdbc:h2:file:" + temp.resolve("credential-vault") + ";DB_CLOSE_ON_EXIT=FALSE";
+        var db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        migration.execute(db.getDataSource());
+        UUID id = UUID.randomUUID();
+        db.update("INSERT INTO machines (id, name, host, ssh_port, ssh_username) VALUES (?, ?, ?, ?, ?)",
+                id, "node", "host", 22, "bench");
+        var vault = new CredentialVault("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+        byte[] plaintext = "credential-test".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var sealed = vault.seal(id, "SSH_PASSWORD", plaintext);
+        db.update("UPDATE credential_vault SET verifier = ? WHERE id = 1", vault.verifier());
+        db.update("INSERT INTO machine_credentials (machine_id, kind, nonce, ciphertext) VALUES (?, ?, ?, ?)",
+                id, "SSH_PASSWORD", sealed.nonce(), sealed.ciphertext());
+        db.execute("SHUTDOWN");
+        var reopened = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        migration.execute(reopened.getDataSource());
+        assertTrue(java.security.MessageDigest.isEqual(vault.verifier(),
+                reopened.queryForObject("SELECT verifier FROM credential_vault WHERE id = 1", byte[].class)));
+        var stored = reopened.queryForMap("SELECT nonce, ciphertext FROM machine_credentials WHERE machine_id = ?", id);
+        assertArrayEquals(plaintext, vault.open(id, "SSH_PASSWORD",
+                new CredentialVault.Sealed((byte[]) stored.get("NONCE"), (byte[]) stored.get("CIPHERTEXT"))));
         reopened.execute("SHUTDOWN");
     }
 
