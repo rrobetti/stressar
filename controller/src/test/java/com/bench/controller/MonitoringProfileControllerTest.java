@@ -62,6 +62,14 @@ class MonitoringProfileControllerTest {
             exchange.getResponseBody().write(body);
             exchange.close();
         });
+        server.createContext("/prom/api/v1/query_range", exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{\"instance\":\"host\"},\"values\":[[100,\"2\"],[110,\"NaN\"]]}]}}"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
         server.createContext("/redirect/api/v1/query", exchange -> {
             exchange.getResponseHeaders().set("Location", url + "/target");
             exchange.sendResponseHeaders(302, -1);
@@ -150,6 +158,29 @@ class MonitoringProfileControllerTest {
                     .andExpect(status().isBadGateway());
         }
         assertEquals(0, redirects.get());
+    }
+
+    @Test
+    void queriesBoundedRangesAndRejectsInvalidWindows() throws Exception {
+        String id = create(url + "/prom");
+        String path = "/api/monitoring-profiles/" + id + "/range-query";
+        mvc.perform(post(path).with(httpBasic("admin", "test-password-123")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"up{job=\\\"a&b\\\"}\",\"start\":100,\"end\":110,\"step\":10}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.response.data.result[0].values[1][1]").value("NaN"));
+        assertEquals("query=up%7Bjob%3D%22a%26b%22%7D&start=100&end=110&step=10&timeout=10s", requestBody.get());
+        for (String invalid : new String[] {
+                "{\"query\":\"up\",\"start\":10,\"end\":9,\"step\":1}",
+                "{\"query\":\"up\",\"start\":0,\"end\":604801,\"step\":60}",
+                "{\"query\":\"up\",\"start\":0,\"end\":11000,\"step\":1}",
+                "{\"query\":\"up\",\"start\":0,\"end\":10,\"step\":0}",
+                "{\"query\":\"up\",\"start\":0,\"end\":10,\"step\":1.5}"
+        }) {
+            mvc.perform(post(path).with(httpBasic("admin", "test-password-123")).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
     }
 
     @Test

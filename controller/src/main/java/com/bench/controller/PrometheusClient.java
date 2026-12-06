@@ -47,13 +47,21 @@ class PrometheusClient {
     }
 
     JsonNode instantQuery(URI base, String query) {
+        return query(base, "query", query, "");
+    }
+
+    JsonNode rangeQuery(URI base, String query, long start, long end, long step) {
+        return query(base, "query_range", query, "&start=" + start + "&end=" + end + "&step=" + step);
+    }
+
+    private JsonNode query(URI base, String operation, String query, String parameters) {
         if (!slots.tryAcquire()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many monitoring queries");
         CompletableFuture<HttpResponse<byte[]>> pending = null;
         try {
             String prefix = base.toASCIIString();
             if (!prefix.endsWith("/")) prefix += "/";
-            URI target = URI.create(prefix + "api/v1/query");
-            String form = "query=" + URLEncoder.encode(query, StandardCharsets.UTF_8) + "&timeout=10s";
+            URI target = URI.create(prefix + "api/v1/" + operation);
+            String form = "query=" + URLEncoder.encode(query, StandardCharsets.UTF_8) + parameters + "&timeout=10s";
             HttpRequest request = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(15))
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(form, StandardCharsets.UTF_8)).build();
@@ -69,7 +77,8 @@ class PrometheusClient {
             }
             if (document == null || !"success".equals(document.path("status").asText())
                     || !document.path("data").isObject() || !document.path("data").path("resultType").isTextual()
-                    || !document.path("data").path("result").isArray())
+                    || !document.path("data").path("result").isArray()
+                    || (operation.equals("query_range") && !"matrix".equals(document.path("data").path("resultType").asText())))
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid Prometheus response");
             return document;
         } catch (TimeoutException e) {

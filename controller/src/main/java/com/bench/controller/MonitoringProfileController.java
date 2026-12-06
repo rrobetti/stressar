@@ -5,7 +5,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Validator;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -43,6 +46,9 @@ class MonitoringProfileController {
     record Input(@NotBlank @Size(max = 120) String name, @NotBlank @Size(max = 2048) String prometheusUrl) {}
     record Profile(UUID id, String name, String prometheusUrl) {}
     record Query(@NotBlank @Size(max = 4096) String query) {}
+    record RangeQuery(@NotBlank @Size(max = 4096) String query,
+                      @NotNull @Min(0) Long start, @NotNull @Min(0) Long end,
+                      @NotNull @Min(1) @Max(604800) Long step) {}
     record QueryResult(UUID profileId, String prometheusUrl, JsonNode response) {}
 
     @GetMapping
@@ -90,6 +96,20 @@ class MonitoringProfileController {
         Query input = parse(request, Query.class);
         Profile profile = get(id);
         JsonNode response = prometheus.instantQuery(validateUrl(profile.prometheusUrl()), input.query());
+        if (!get(id).prometheusUrl().equals(profile.prometheusUrl()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Prometheus target changed during query");
+        return new QueryResult(id, profile.prometheusUrl(), response);
+    }
+
+    @PostMapping(value = "/{id}/range-query", consumes = MediaType.APPLICATION_JSON_VALUE)
+    QueryResult rangeQuery(@PathVariable UUID id, HttpServletRequest request) throws IOException {
+        RangeQuery input = parse(request, RangeQuery.class);
+        if (input.end() < input.start() || input.end() - input.start() > 604800
+                || (input.end() - input.start()) / input.step() + 1 > 11000)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid range: maximum span is 7 days and 11000 points per series");
+        Profile profile = get(id);
+        JsonNode response = prometheus.rangeQuery(validateUrl(profile.prometheusUrl()), input.query(),
+                input.start(), input.end(), input.step());
         if (!get(id).prometheusUrl().equals(profile.prometheusUrl()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Prometheus target changed during query");
         return new QueryResult(id, profile.prometheusUrl(), response);

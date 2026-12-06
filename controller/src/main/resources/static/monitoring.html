@@ -10,7 +10,7 @@
 <main class="container py-4">
   <a href="/">Machine inventory</a>
   <h1>Monitoring profiles</h1>
-  <p>Register an existing Prometheus server and run an instant PromQL query. This connects from the controller and does not install monitoring, associate metrics with machines, or record experiment history. Do not put credentials in the URL or query.</p>
+  <p>Register an existing Prometheus server and run an instant or range PromQL query. This connects from the controller and does not install monitoring, associate metrics with machines, or record experiment history. Do not put credentials in the URL or query.</p>
   <div id="error" class="alert alert-danger d-none" role="alert"></div>
   <form id="profile-form" class="row g-3 mb-3">
     <div class="col-md-3"><label for="name" class="form-label">Name</label><input id="name" class="form-control" maxlength="120" required></div>
@@ -19,14 +19,23 @@
   </form>
   <div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>URL</th><th>Actions</th></tr></thead><tbody id="profiles"></tbody></table></div>
   <form id="query-form" class="mb-3">
-    <h2 class="h5">Instant query</h2>
+    <h2 class="h5">PromQL query</h2>
     <label for="profile" class="form-label">Profile</label><select id="profile" class="form-select mb-2" required></select>
     <label for="query" class="form-label">PromQL</label><textarea id="query" class="form-control mb-2" maxlength="4096" required></textarea>
-    <button class="btn btn-primary" type="submit" disabled id="run">Query</button>
+    <div class="row mb-2">
+      <div class="col-md-3"><label for="window" class="form-label">Range (seconds)</label><input id="window" class="form-control" type="number" min="1" max="604800" value="3600" required></div>
+      <div class="col-md-3"><label for="step" class="form-label">Step (seconds)</label><input id="step" class="form-control" type="number" min="1" max="604800" value="30" required></div>
+    </div>
+    <button class="btn btn-primary" type="submit" disabled id="run">Instant query</button>
+    <button class="btn btn-outline-primary" type="button" disabled id="range">Chart range</button>
   </form>
+  <p id="chart-notice" class="text-body-secondary"></p>
+  <div id="chart" style="height: 400px" role="img" aria-label="Prometheus query time series"></div>
+  <p class="text-body-secondary">The raw response follows as a text alternative. Non-finite samples appear as gaps.</p>
   <pre id="result" class="border rounded p-3" aria-live="polite"></pre>
 </main>
 <script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/webjars/echarts/5.6.0/dist/echarts.min.js"></script>
 <script src="/monitoring.js"></script>
 </body>
 </html>

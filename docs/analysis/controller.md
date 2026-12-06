@@ -199,8 +199,15 @@ The monitoring page and authenticated `/api/monitoring-profiles` endpoints
 store named Prometheus base URLs. POST creates a profile, GET lists or reads,
 PUT updates and DELETE removes one. POST `/{id}/instant-query` accepts
 `{"query":"up"}` and returns the profile ID, queried URL and Prometheus JSON.
+POST `/{id}/range-query` takes `query`, `start`, `end` and `step`; the latter
+three are integer Unix seconds and a positive integer step in seconds. Ranges
+are limited to seven days and 11,000 points per series. The monitoring page
+can chart a recent range as returned by Prometheus, without interpolation or
+aggregation, with a raw JSON text alternative. The browser chart rejects more
+than 100 series or 100,000 samples and native histogram series; non-finite
+samples are gaps. The API still returns the raw range response.
 Mutations and queries require CSRF protection. Queries are sent as form-encoded
-POSTs to the base URL's `api/v1/query`, preserving any URL path prefix. A changed
+POSTs to the base URL's `api/v1/query` or `api/v1/query_range`, preserving any URL path prefix. A changed
 or deleted target invalidates an in-flight result. Input is limited to 16 KiB
 and PromQL to 4096 characters; at most four requests wait concurrently, the
 client waits at most 15 seconds, requests a 10-second Prometheus query timeout,
@@ -217,8 +224,8 @@ Queries and results may themselves contain sensitive data. This is an
 administrator-controlled outbound connection to any reachable HTTP(S) host,
 including loopback and private networks, not an SSRF sandbox. Protect controller
 access and restrict its network egress as appropriate. Expensive queries can
-load Prometheus. This integration does not install Prometheus/Grafana, poll or
-chart time series, associate metrics with machines or experiments, or retain
+load Prometheus. This integration does not install Prometheus/Grafana, automatically poll
+time series, associate metrics with machines or experiments, or retain
 results. It has only been exercised against a local test server, not a real
 Prometheus deployment.
 
