@@ -731,6 +731,15 @@ expectations appropriate for the target.
 Older STRESSAR versions that do not recognize this field reject definitions
 containing it.
 
+An optional `expectedRowCount` requires exactly one result set with the
+specified non-negative signed 64-bit number of rows and no additional results.
+Rows are consumed without materializing values; iteration stops on the first
+extra row. A mismatch or a non-result statement fails the operation and
+triggers rollback. It cannot be combined with `capture` or
+`expectedUpdateCount` on the same statement. The driver must support
+`getLargeUpdateCount()` to detect additional update results, and older
+STRESSAR versions reject definitions containing this field.
+
 Only uniform integer generation and integer result capture are supported;
 conditional steps and per-statement metrics are not. The controller stores and imports/exports
 versioned definitions but cannot execute them or attach them to plans. To use

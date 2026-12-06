@@ -90,6 +90,9 @@ class SqlWorkloadControllerTest {
                 DOCUMENT.replace("\"expectedUpdateCount\":9223372036854775807", "\"expectedUpdateCount\":-1"),
                 DOCUMENT.replace("\"expectedUpdateCount\":9223372036854775807", "\"expectedUpdateCount\":\"1\""),
                 DOCUMENT.replace("\"capture\":{\"variable\":\"id\",\"column\":1}", "\"capture\":{\"variable\":\"id\",\"column\":1},\"expectedUpdateCount\":1"),
+                DOCUMENT.replace("\"capture\":{\"variable\":\"id\",\"column\":1}", "\"capture\":{\"variable\":\"id\",\"column\":1},\"expectedRowCount\":1"),
+                DOCUMENT.replace("\"expectedUpdateCount\":9223372036854775807", "\"expectedRowCount\":-1"),
+                DOCUMENT.replace("\"expectedUpdateCount\":9223372036854775807", "\"expectedRowCount\":1,\"expectedUpdateCount\":1"),
                 "schemaVersion: 1\nname: &alias [x]\nstatements: *alias\n"
         }) {
             mvc.perform(post("/api/sql-workloads/validate").with(httpBasic("admin", "test-password-123"))
@@ -102,6 +105,19 @@ class SqlWorkloadControllerTest {
         mvc.perform(post("/api/sql-workloads/validate").with(httpBasic("admin", "test-password-123"))
                         .with(csrf()).content(new byte[] {(byte) 0xc3, (byte) 0x28}))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void roundTripsExpectedResultRowCount() throws Exception {
+        String document = DOCUMENT.replace("\"expectedUpdateCount\":9223372036854775807",
+                "\"expectedRowCount\":9223372036854775807");
+        String id = create(document);
+        String yaml = mvc.perform(get("/api/sql-workloads/" + id + "/yaml").with(httpBasic("admin", "test-password-123")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String roundtrip = mvc.perform(post("/api/sql-workloads/validate").with(httpBasic("admin", "test-password-123"))
+                        .with(csrf()).contentType("application/yaml").content(yaml))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals(Long.MAX_VALUE, json.readTree(roundtrip).at("/statements/1/expectedRowCount").longValue());
     }
 
     @Test

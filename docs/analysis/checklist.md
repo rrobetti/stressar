@@ -12,6 +12,7 @@
 - [x] Generate seeded, uniformly distributed signed 64-bit SQL parameters with inclusive bounds in CLI workloads.
 - [x] Capture a single exact integer result and bind it in later statements within the same CLI SQL transaction.
 - [x] Validate a JDBC update count and roll back the CLI SQL transaction on mismatch.
+- [x] Validate a SQL result-set row count and roll back the CLI SQL transaction on mismatch.
 - [ ] Connect dynamic updates to authenticated agents, synchronized distributed execution and recorded timelines.
 - [x] Add bounded SSH connectivity checks using controller-local keys and existing known hosts.
 - [x] Add basic Linux discovery over the same bounded SSH path and persist its latest result per machine.

@@ -157,6 +157,40 @@ public class SqlWorkloadTest {
     }
 
     @Test
+    public void validatesResultRowCountsAndRollsBackOnMismatchOrUpdate() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
+        ConnectionProvider provider = provider(url);
+        String prefix = "workload:\n  type: CUSTOM_SQL\n  sql:\n    name: counts\n    statements:\n"
+                + "      - {name: update, sql: 'UPDATE entries SET id = 2'}\n";
+        try (Connection anchor = provider.getConnection()) {
+            anchor.createStatement().execute("CREATE TABLE entries (id BIGINT)");
+            anchor.createStatement().execute("INSERT INTO entries VALUES (1), (10)");
+            for (String statement : new String[] {
+                    "      - {name: check, sql: 'SELECT id FROM entries', expectedRowCount: 1}\n",
+                    "      - {name: check, sql: 'SELECT id FROM entries', expectedRowCount: 3}\n",
+                    "      - {name: check, sql: 'UPDATE entries SET id = 3', expectedRowCount: 1}\n"
+            }) {
+                BenchmarkConfig config = config(prefix + statement);
+                config.setCustomSqlApproved(true);
+                assertThrows(SQLException.class, () -> WorkloadFactory.createWorkload(provider, config).execute());
+                try (ResultSet rs = anchor.createStatement().executeQuery("SELECT SUM(id) FROM entries")) {
+                    assertTrue(rs.next());
+                    assertEquals(11, rs.getInt(1));
+                }
+            }
+            BenchmarkConfig config = config(prefix
+                    + "      - {name: two, sql: 'SELECT id FROM entries', expectedRowCount: 2}\n"
+                    + "      - {name: none, sql: 'SELECT id FROM entries WHERE id = 99', expectedRowCount: 0}\n");
+            config.setCustomSqlApproved(true);
+            WorkloadFactory.createWorkload(provider, config).execute();
+            try (ResultSet rs = anchor.createStatement().executeQuery("SELECT SUM(id) FROM entries")) {
+                assertTrue(rs.next());
+                assertEquals(4, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
     public void additionalJdbcResultsFailUpdateCountValidation() throws Exception {
         String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
         ConnectionProvider delegate = provider(url);
@@ -210,6 +244,13 @@ public class SqlWorkloadTest {
                     assertEquals(1, rs.getInt(1));
                 }
             }
+            BenchmarkConfig queryConfig = config("workload:\n  type: CUSTOM_SQL\n  sql:\n    name: counts\n"
+                    + "    statements:\n      - {name: query, sql: 'SELECT id FROM entries', expectedRowCount: 1}\n");
+            queryConfig.setCustomSqlApproved(true);
+            for (boolean resultSet : new boolean[] {true, false}) {
+                extraResultIsRows.set(resultSet);
+                assertThrows(SQLException.class, () -> WorkloadFactory.createWorkload(extraResult, queryConfig).execute());
+            }
         }
     }
 
@@ -222,6 +263,12 @@ public class SqlWorkloadTest {
                 "      - {name: x, sql: 'UPDATE t SET x = 1', expectedUpdateCount: '1'}\n",
                 "      - {name: x, sql: 'UPDATE t SET x = 1', expectedUpdateCount: 9223372036854775808}\n",
                 "      - {name: x, sql: 'SELECT 1', expectedUpdateCount: 1, capture: {variable: id, column: 1}}\n",
+                "      - {name: x, sql: 'SELECT 1', expectedRowCount: -1}\n",
+                "      - {name: x, sql: 'SELECT 1', expectedRowCount: 1.0}\n",
+                "      - {name: x, sql: 'SELECT 1', expectedRowCount: null}\n",
+                "      - {name: x, sql: 'SELECT 1', expectedRowCount: 9223372036854775808}\n",
+                "      - {name: x, sql: 'SELECT 1', expectedRowCount: 1, capture: {variable: id, column: 1}}\n",
+                "      - {name: x, sql: 'SELECT 1', expectedRowCount: 1, expectedUpdateCount: 1}\n",
                 "      - {name: x, sql: 'SELECT 1', ignored: true}\n",
                 "      - {name: x, sql: 'SELECT 1'}\n      - {name: x, sql: 'SELECT 2'}\n",
                 "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG, value: 1.5}]}\n",

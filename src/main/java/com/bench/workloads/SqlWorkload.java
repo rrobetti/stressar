@@ -53,6 +53,24 @@ final class SqlWorkload extends Workload {
                                 throw new SQLException("Statement returned additional results");
                             continue;
                         }
+                        Long expectedRowCount = definition.getExpectedRowCount();
+                        if (expectedRowCount != null) {
+                            if (!result) throw new SQLException("Statement did not return a result set");
+                            try (ResultSet rows = statement.getResultSet()) {
+                                if (rows == null) throw new SQLException("Driver returned no result set");
+                                long count = 0;
+                                while (rows.next()) {
+                                    if (count == expectedRowCount)
+                                        throw new SQLException("Statement returned more rows than expected");
+                                    count++;
+                                }
+                                if (count != expectedRowCount)
+                                    throw new SQLException("Statement returned fewer rows than expected");
+                            }
+                            if (statement.getMoreResults() || statement.getLargeUpdateCount() != -1)
+                                throw new SQLException("Statement returned additional results");
+                            continue;
+                        }
                         SqlWorkloadConfig.Capture capture = definition.getCapture();
                         if (capture != null && !result)
                             throw new SQLException("Captured statement did not return a result set");
