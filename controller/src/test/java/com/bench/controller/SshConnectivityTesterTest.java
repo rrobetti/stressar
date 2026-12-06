@@ -129,6 +129,6 @@ class SshConnectivityTesterTest {
     }
 
     private MachineController.Machine machine(String host, String user, int port) {
-        return new MachineController.Machine(UUID.randomUUID(), "machine", host, port, user, List.of(), List.of());
+        return new MachineController.Machine(UUID.randomUUID(), "machine", host, port, user, List.of(), List.of(), 0);
     }
 }

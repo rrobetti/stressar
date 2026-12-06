@@ -1,16 +1,22 @@
 package com.bench.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import java.util.UUID;
+import java.util.List;
+import java.util.Map;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class MachineSchemaMigrationTest {
+    @TempDir Path temp;
     @Test
     void addsMetadataToExistingMachinesWithoutLosingData() {
         var dataSource = new DriverManagerDataSource("jdbc:h2:mem:migration;DB_CLOSE_DELAY=-1", "sa", "");
@@ -25,5 +31,24 @@ class MachineSchemaMigrationTest {
         assertEquals("existing", db.queryForObject("SELECT name FROM machines WHERE id = ?", String.class, id));
         assertEquals("[]", db.queryForObject("SELECT labels FROM machines WHERE id = ?", String.class, id));
         assertEquals("[]", db.queryForObject("SELECT machine_groups FROM machines WHERE id = ?", String.class, id));
+        assertEquals(0L, db.queryForObject("SELECT target_version FROM machines WHERE id = ?", Long.class, id));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM machine_discoveries", Integer.class));
+    }
+
+    @Test
+    void discoverySurvivesReopeningFileDatabase() {
+        String url = "jdbc:h2:file:" + temp.resolve("inventory") + ";DB_CLOSE_ON_EXIT=FALSE";
+        var db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(db.getDataSource());
+        UUID id = UUID.randomUUID();
+        db.update("INSERT INTO machines (id, name, host, ssh_port, ssh_username) VALUES (?, ?, ?, ?, ?)",
+                id, "node", "host", 22, "bench");
+        var store = new MachineDiscoveryStore(db, new ObjectMapper());
+        store.save(new MachineController.Machine(id, "node", "host", 22, "bench", List.of(), List.of(), 0),
+                Map.of("os", "Ubuntu"));
+        db.execute("SHUTDOWN");
+        var reopened = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        assertEquals("Ubuntu", new MachineDiscoveryStore(reopened, new ObjectMapper()).find(id).details().get("os"));
+        reopened.execute("SHUTDOWN");
     }
 }

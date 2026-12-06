@@ -26,7 +26,7 @@ Machine name, host, port, SSH username, labels and groups are stored. Labels
 and groups are non-secret simple identifiers (up to 32 entries each, 64
 characters per entry); do not put credentials in them. Existing databases gain
 empty metadata columns on startup. Formal versioned database migrations,
-credential entry, persistent discovery history, reservation and provisioning are not implemented.
+credential entry, discovery history, reservation and provisioning are not implemented.
 
 The UI supports creation, editing, cloning and removal of machine definitions.
 The same functionality is exposed via authenticated `GET` and `POST`
@@ -59,7 +59,11 @@ online CPU cores, memory, root filesystem capacity, interface names, Java and
 Docker versions, and the OS-reported time synchronization state. Values that
 cannot be obtained are explicitly `unavailable`; clock state is not a measured
 offset, and Docker version does not prove daemon availability. Output is bounded
-and validated. Discovery is on demand and is not saved or used for reservations.
+and validated. The latest result and its capture time are stored in H2 and
+available from authenticated `GET /api/machines/{id}/discovery`. Changing the
+SSH host, port or username invalidates the stored result; an in-flight discovery
+whose target has changed fails instead of saving stale data. Discovery is not
+used for reservations.
 It does not check privileges, all disks, addresses, installed databases or
 other software, and has not been validated against remote infrastructure.
 

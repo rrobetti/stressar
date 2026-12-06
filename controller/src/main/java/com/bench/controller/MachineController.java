@@ -2,6 +2,7 @@ package com.bench.controller;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -16,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,14 +41,16 @@ class MachineController {
     static final String USER_PATTERN = "[A-Za-z_][A-Za-z0-9_.-]*";
     static final String TAG_PATTERN = "[A-Za-z0-9][A-Za-z0-9_.-]*";
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {};
-    private static final String FIELDS = "id, name, host, ssh_port, ssh_username, labels, machine_groups";
+    private static final String FIELDS = "id, name, host, ssh_port, ssh_username, labels, machine_groups, target_version";
     private final JdbcTemplate db;
     private final SshConnectivityTester ssh;
+    private final MachineDiscoveryStore discoveries;
     private final ObjectMapper json;
 
-    MachineController(JdbcTemplate db, SshConnectivityTester ssh, ObjectMapper json) {
+    MachineController(JdbcTemplate db, SshConnectivityTester ssh, MachineDiscoveryStore discoveries, ObjectMapper json) {
         this.db = db;
         this.ssh = ssh;
+        this.discoveries = discoveries;
         this.json = json;
     }
 
@@ -59,7 +63,7 @@ class MachineController {
             @Size(max = 32) List<@NotBlank @Size(max = 64) @Pattern(regexp = TAG_PATTERN) String> groups) {}
 
     record Machine(UUID id, String name, String host, int sshPort, String sshUsername,
-                   List<String> labels, List<String> groups) {}
+                   List<String> labels, List<String> groups, @JsonIgnore long targetVersion) {}
     record ConnectivityResult(String status) {}
 
     @GetMapping
@@ -97,6 +101,7 @@ class MachineController {
         String actor = SecurityContextHolder.getContext().getAuthentication().getName();
         try {
             Map<String, String> result = ssh.discover(target);
+            discoveries.save(target, result);
             logger.info("SSH discovery actor={} machine={} outcome=completed", actor, id);
             return result;
         } catch (ResponseStatusException e) {
@@ -105,16 +110,30 @@ class MachineController {
         }
     }
 
+    @GetMapping("/{id}/discovery")
+    MachineDiscoveryStore.Discovery savedDiscovery(@PathVariable UUID id) {
+        find(id);
+        return discoveries.find(id);
+    }
+
     @PutMapping("/{id}")
+    @Transactional
     Machine update(@PathVariable UUID id, @Valid @RequestBody MachineInput input) {
+        List<Machine> matches = db.query("SELECT " + FIELDS + " FROM machines WHERE id = ? FOR UPDATE", machineMapper(), id);
+        if (matches.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine not found");
+        Machine previous = matches.get(0);
+        boolean targetChanged = !previous.host().equals(input.host()) || previous.sshPort() != input.sshPort()
+                || !previous.sshUsername().equals(input.sshUsername());
         int rows = db.update("UPDATE machines SET name = ?, host = ?, ssh_port = ?, ssh_username = ?, "
-                        + "labels = COALESCE(?, labels), machine_groups = COALESCE(?, machine_groups) WHERE id = ?",
+                        + "labels = COALESCE(?, labels), machine_groups = COALESCE(?, machine_groups), "
+                        + "target_version = target_version + ? WHERE id = ?",
                 input.name(), input.host(), input.sshPort(), input.sshUsername(),
                 input.labels() == null ? null : encode(input.labels()),
-                input.groups() == null ? null : encode(input.groups()), id);
+                input.groups() == null ? null : encode(input.groups()), targetChanged ? 1 : 0, id);
         if (rows == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine not found");
         }
+        if (targetChanged) db.update("DELETE FROM machine_discoveries WHERE machine_id = ?", id);
         return find(id);
     }
 
@@ -140,7 +159,7 @@ class MachineController {
                 return new Machine(rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("host"),
                         rs.getInt("ssh_port"), rs.getString("ssh_username"),
                         json.readValue(rs.getString("labels"), STRING_LIST),
-                        json.readValue(rs.getString("machine_groups"), STRING_LIST));
+                        json.readValue(rs.getString("machine_groups"), STRING_LIST), rs.getLong("target_version"));
             } catch (JsonProcessingException e) {
                 throw new SQLException("Invalid stored machine metadata", e);
             }
@@ -156,6 +175,6 @@ class MachineController {
     }
 
     private Machine machine(UUID id, MachineInput input, List<String> labels, List<String> groups) {
-        return new Machine(id, input.name(), input.host(), input.sshPort(), input.sshUsername(), labels, groups);
+        return new Machine(id, input.name(), input.host(), input.sshPort(), input.sshUsername(), labels, groups, 0);
     }
 }

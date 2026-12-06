@@ -14,6 +14,21 @@ $(function () {
         $('#cancel').addClass('d-none');
     }
 
+    function renderDiscovery(machine, result, capturedAt) {
+        const fields = [['OS', 'os'], ['Kernel', 'kernel'], ['Architecture', 'architecture'],
+            ['CPU cores', 'cpuCores'], ['Total memory (KiB)', 'totalMemoryKiB'],
+            ['Available memory (KiB)', 'availableMemoryKiB'], ['Root disk total (KiB)', 'diskTotalKiB'],
+            ['Root disk available (KiB)', 'diskAvailableKiB'], ['Interfaces', 'networkInterfaces'],
+            ['Java', 'java'], ['Docker', 'docker'], ['Time synchronized', 'timeSynchronized']];
+        $('#discovery-title').text('Discovery: ' + machine.name + (capturedAt ? ' (' + capturedAt + ')' : ''));
+        const details = $('#discovery-details').empty();
+        fields.forEach(function (field) {
+            details.append($('<dt class="col-sm-4">').text(field[0]));
+            details.append($('<dd class="col-sm-8">').text(result[field[1]]));
+        });
+        $('#discovery').removeClass('d-none');
+    }
+
     function loadMachines() {
         $.getJSON('/api/machines').done(function (machines) {
             const table = $('#machines').empty();
@@ -40,19 +55,15 @@ $(function () {
                     $.ajax({url: '/api/machines/' + machine.id + '/discovery', method: 'POST',
                         headers: {[csrf.headerName]: csrf.token}})
                         .done(function (result) {
-                            const fields = [['OS', 'os'], ['Kernel', 'kernel'], ['Architecture', 'architecture'],
-                                ['CPU cores', 'cpuCores'], ['Total memory (KiB)', 'totalMemoryKiB'],
-                                ['Available memory (KiB)', 'availableMemoryKiB'], ['Root disk total (KiB)', 'diskTotalKiB'],
-                                ['Root disk available (KiB)', 'diskAvailableKiB'], ['Interfaces', 'networkInterfaces'],
-                                ['Java', 'java'], ['Docker', 'docker'], ['Time synchronized', 'timeSynchronized']];
-                            $('#discovery-title').text('Discovery: ' + machine.name);
-                            const details = $('#discovery-details').empty();
-                            fields.forEach(function (field) {
-                                details.append($('<dt class="col-sm-4">').text(field[0]));
-                                details.append($('<dd class="col-sm-8">').text(result[field[1]]));
-                            });
-                            $('#discovery').removeClass('d-none');
+                            renderDiscovery(machine, result);
                         }).fail(showError).always(function () { button.prop('disabled', false); });
+                }).appendTo(actions);
+                $('<button type="button" class="btn btn-sm btn-outline-info me-1">View saved</button>').on('click', function () {
+                    error.addClass('d-none');
+                    $('#notice, #discovery').addClass('d-none');
+                    $.getJSON('/api/machines/' + machine.id + '/discovery')
+                        .done(function (result) { renderDiscovery(machine, result.details, result.capturedAt); })
+                        .fail(showError);
                 }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-primary me-1">Edit</button>').on('click', function () {
                     editing = machine.id;
@@ -77,7 +88,7 @@ $(function () {
                 $('<button type="button" class="btn btn-sm btn-outline-danger">Remove</button>').on('click', function () {
                     if (!window.confirm('Remove this machine definition?')) return;
                     $.ajax({url: '/api/machines/' + machine.id, method: 'DELETE', headers: {[csrf.headerName]: csrf.token}})
-                        .done(loadMachines).fail(showError);
+                        .done(function () { $('#discovery').addClass('d-none'); loadMachines(); }).fail(showError);
                 }).appendTo(actions);
                 row.append(actions).appendTo(table);
             });
@@ -102,7 +113,7 @@ $(function () {
             headers: {[csrf.headerName]: csrf.token},
             contentType: 'application/json',
             data: JSON.stringify(machine)
-        }).done(function () { resetForm(); loadMachines(); }).fail(showError);
+        }).done(function () { $('#discovery').addClass('d-none'); resetForm(); loadMachines(); }).fail(showError);
     });
     $.getJSON('/api/csrf').done(function (token) { csrf = token; loadMachines(); }).fail(showError);
 });
