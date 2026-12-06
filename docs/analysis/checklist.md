@@ -16,6 +16,8 @@
 - [x] Merge replica histograms and exact error counts in the Ansible report rather than averaging percentiles.
 - [ ] Address atomic snapshots, resets and phase-boundary attribution.
 - [ ] Machine SSH credential storage, password authentication, permission discovery and reservations.
+- [x] Expose a read-only catalogue of component type names through the API and UI, extensible by explicitly trusted metadata providers.
+- [ ] Implement provisioning providers, component schemas, versions, lifecycle operations and environment assignment.
 - [ ] Complete detailed security, data model, API and execution design as each phase is implemented.
 - [ ] Phase 1: Java 21 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.
 - [ ] Phase 2: component catalogue, environments, safe provisioning and lifecycle management.

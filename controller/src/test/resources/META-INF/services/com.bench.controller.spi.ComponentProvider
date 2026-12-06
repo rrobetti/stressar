@@ -1,0 +1,4 @@
+com.bench.controller.ComponentCatalogTest$Untrusted
+com.bench.controller.ComponentCatalogTest$Allowed
+com.bench.controller.ComponentCatalogTest$Duplicate
+com.bench.controller.ComponentCatalogTest$WrongVersion

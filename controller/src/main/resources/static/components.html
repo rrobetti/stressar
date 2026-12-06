@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STRESSAR component catalogue</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>Component catalogue</h1>
+  <nav class="mb-3"><a href="/">Machine inventory</a> · <a href="/plans.html">Test plans</a></nav>
+  <p class="text-body-secondary">These are component types for future environment definitions. Installation, configuration, version selection and lifecycle operations are not yet available.</p>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <label for="filter" class="form-label">Filter components</label>
+  <input id="filter" class="form-control mb-3" type="search">
+  <div class="table-responsive">
+    <table class="table table-striped">
+      <thead><tr><th>Name</th><th>Category</th><th>Description</th><th>Identifier</th></tr></thead>
+      <tbody id="components"></tbody>
+    </table>
+  </div>
+</main>
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/components.js"></script>
+</body>
+</html>

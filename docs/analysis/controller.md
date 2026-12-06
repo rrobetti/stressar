@@ -76,5 +76,12 @@ saving. The browser editor rejects integers beyond JavaScript's exact integer
 range; the CLI and API support the wider signed 64-bit range. See
 `portable-plans.md` for the supported schema and its limitations.
 
+The authenticated `GET /api/components` and component catalogue page expose a
+read-only list of initial component type names and categories. Trusted Java SPI
+providers may add catalogue metadata; see `component-catalogue.md`. Entries do
+not imply support for installation, configuration, lifecycle operations, version
+selection or health checks. Provisioning providers, component schemas and
+environment assignment remain to be implemented.
+
 The UI and API are a foundation, not a working benchmark orchestration platform.
 The controller cannot execute plans or verify that named groups exist.
