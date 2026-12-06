@@ -58,12 +58,21 @@ CREATE TABLE IF NOT EXISTS experiments (
     plan_id UUID NOT NULL REFERENCES plans(id)
 );
 
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS sql_bindings_version BIGINT DEFAULT 0 NOT NULL;
+
 CREATE TABLE IF NOT EXISTS experiment_environments (
     experiment_id UUID NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
     environment_id UUID NOT NULL REFERENCES environments(id),
     position INTEGER NOT NULL,
     PRIMARY KEY (experiment_id, environment_id),
     UNIQUE (experiment_id, position)
+);
+
+CREATE TABLE IF NOT EXISTS experiment_sql_bindings (
+    experiment_id UUID NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
+    query_group VARCHAR(1024) NOT NULL,
+    sql_workload_id UUID NOT NULL REFERENCES sql_workloads(id),
+    PRIMARY KEY (experiment_id, query_group)
 );
 
 CREATE TABLE IF NOT EXISTS experiment_snapshots (

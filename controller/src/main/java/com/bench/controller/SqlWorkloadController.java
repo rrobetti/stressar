@@ -4,6 +4,7 @@ import com.bench.plan.PortableSqlWorkload;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -79,8 +80,12 @@ class SqlWorkloadController {
 
     @DeleteMapping("/{id}")
     ResponseEntity<Void> delete(@PathVariable UUID id) {
-        if (db.update("DELETE FROM sql_workloads WHERE id = ?", id) == 0)
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "SQL workload not found");
+        try {
+            if (db.update("DELETE FROM sql_workloads WHERE id = ?", id) == 0)
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "SQL workload not found");
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "SQL workload is referenced by an experiment", e);
+        }
         return ResponseEntity.noContent().build();
     }
 

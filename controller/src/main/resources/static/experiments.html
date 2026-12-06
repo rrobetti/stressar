@@ -16,9 +16,18 @@
     <h2>Saved experiments</h2>
     <div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Plan</th><th>Environments</th><th>Actions</th></tr></thead><tbody id="experiments"></tbody></table></div>
   </section>
+  <section id="binding-section" class="mb-4 d-none">
+    <h2 id="binding-title">SQL group bindings</h2>
+    <p>Bind groups to saved SQL definitions. Unbound groups are allowed. Bindings do not approve or execute SQL; no groups can run from the controller yet.</p>
+    <form id="binding-form">
+      <div id="binding-rows"></div>
+      <button type="submit" class="btn btn-primary">Save SQL bindings</button>
+      <button type="button" id="close-bindings" class="btn btn-outline-secondary">Close</button>
+    </form>
+  </section>
   <section class="mb-4">
     <h2>Configuration snapshots</h2>
-    <p>Snapshots retain local machine targets and descriptions; do not share them without review. They remain after their experiment is deleted.</p>
+    <p>Snapshots retain local machine targets, descriptions and bound SQL; do not share them without review. They remain after their experiment is deleted.</p>
     <div class="table-responsive"><table class="table"><thead><tr><th>Experiment</th><th>Captured at (UTC)</th><th>Actions</th></tr></thead><tbody id="snapshots"></tbody></table></div>
   </section>
   <section>

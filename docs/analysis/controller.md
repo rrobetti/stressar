@@ -132,7 +132,7 @@ SQL, connects to a database or approves later execution.
 
 Definitions and exports are not encrypted or redacted. Do not put credentials
 or secrets in SQL, parameters or names. Review imported SQL before using it.
-The controller cannot yet run these definitions or attach them to plans; for
+The controller cannot yet run these definitions as part of plans; for
 the current CLI-only execution and approval requirements, see `docs/CONFIG.md`.
 An exported definition can be copied under `workload.sql` in a CLI YAML config.
 
@@ -149,19 +149,38 @@ not reserve machines, validate topology, provision, connect to hosts or run a
 benchmark. Experiment portability and execution are not yet supported; do not
 put secrets in names or descriptions.
 
+Experiment SQL bindings connect plan query-group names to saved SQL workload
+definitions through the editor or `GET` and `PUT
+/api/experiments/{id}/sql-bindings`. PUT takes `planId`, the current `version`
+and a `bindings` array of `queryGroup` and `sqlWorkloadId` objects. It replaces
+the complete binding set and increments the version; a stale plan or version
+returns a conflict. Group names must exist in the plan and be at most 1024
+characters; at most 100 groups may be bound. Unbound groups are allowed.
+Referenced SQL definitions cannot be deleted, bound groups cannot be removed
+from the plan, and bindings must be cleared before changing the experiment's
+plan. Saving a binding does not validate SQL against a database or approve
+execution. These are mutable local references; portable packages and workload
+mix execution are not implemented. `POST /api/experiments/{id}/clone` with
+`{"name":"..."}` copies its bindings, plan and environment references
+transactionally; the clone starts an independent binding version. The browser
+binding editor supports plans with at most 1000 groups and rejects versions it
+cannot represent exactly.
+
 The experiments page can also capture a local configuration snapshot using
 `POST /api/experiments/{id}/snapshots`. Authenticated
 `GET /api/experiment-snapshots` lists snapshots, `GET /{id}` reads one and
 `DELETE /{id}` deletes it. A snapshot stores the experiment name and
-description, current plan, ordered environments and explicitly selected
+description, current plan, bound SQL definitions, ordered environments and explicitly selected
 non-secret inventory fields including host and SSH username. Capture uses an
 H2 serializable transaction so concurrent edits do not mix versions. It is
 limited to 16 MiB and survives deletion of the source definitions. Snapshots
 are stored unencrypted in H2 and may contain local addresses and sensitive
 free text; review before sharing. They are not portable exports, execution
 records, approval, validation of readiness or evidence that anything ran.
-They do not yet include SQL workloads, credentials, monitoring configuration,
-actual changes, outcomes, metrics or artifacts. Retention is manual.
+Existing snapshots created before SQL bindings were introduced do not include
+them. Snapshots do not include credentials, monitoring configuration, actual
+changes, outcomes, metrics or artifacts. SQL is executable content and may
+contain sensitive values; capture does not approve it. Retention is manual.
 
 The authenticated `GET /api/components` and component catalogue page expose a
 read-only list of initial component type names and categories. Trusted Java SPI

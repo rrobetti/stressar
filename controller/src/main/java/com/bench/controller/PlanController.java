@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,6 +23,8 @@ import org.yaml.snakeyaml.error.YAMLException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -80,8 +83,20 @@ class PlanController {
     }
 
     @PutMapping("/{id}")
+    @Transactional
     Summary update(@PathVariable UUID id, HttpServletRequest request) throws IOException {
         PortablePlan plan = parse(request);
+        List<UUID> existing = db.query("SELECT id FROM plans WHERE id = ? FOR UPDATE",
+                (rs, row) -> rs.getObject(1, UUID.class), id);
+        if (existing.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Plan not found");
+        Set<String> groups = new HashSet<>();
+        for (JsonNode group : json.readTree(plan.toJson()).path("workload").path("distribution"))
+            groups.add(group.path("queryGroup").asText());
+        List<String> boundGroups = db.query("SELECT DISTINCT b.query_group FROM experiment_sql_bindings b "
+                        + "JOIN experiments e ON e.id = b.experiment_id WHERE e.plan_id = ?",
+                (rs, row) -> rs.getString(1), id);
+        if (!groups.containsAll(boundGroups))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Remove experiment SQL bindings before removing their workload groups");
         int rows = db.update("UPDATE plans SET name = ?, duration_seconds = ?, document = ? WHERE id = ?",
                 plan.name(), plan.durationSeconds(), plan.toJson(), id);
         if (rows == 0) {

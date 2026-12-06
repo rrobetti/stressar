@@ -50,6 +50,7 @@ class ExperimentSnapshotControllerTest {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         UUID experiment = UUID.randomUUID();
+        UUID workload = UUID.randomUUID();
         db.update("INSERT INTO machines (id, name, host, ssh_port, ssh_username, labels) VALUES (?, ?, ?, ?, ?, ?)",
                 machine, "node", "old-host", 22, "bench", "[\"test\"]");
         db.update("INSERT INTO plans (id, name, duration_seconds, document) VALUES (?, ?, ?, ?)",
@@ -63,12 +64,15 @@ class ExperimentSnapshotControllerTest {
                 experiment, "comparison", "description", plan);
         db.update("INSERT INTO experiment_environments VALUES (?, ?, ?)", experiment, second, 0);
         db.update("INSERT INTO experiment_environments VALUES (?, ?, ?)", experiment, first, 1);
+        db.update("INSERT INTO sql_workloads VALUES (?, ?, ?, ?)", workload, "read", 1, "{\"name\":\"old SQL\"}");
+        db.update("INSERT INTO experiment_sql_bindings VALUES (?, ?, ?)", experiment, "read", workload);
         String created = mvc.perform(post("/api/experiments/" + experiment + "/snapshots")
                         .with(httpBasic("admin", "test-password-123")).with(csrf()))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String id = json.readTree(created).path("id").asText();
         db.update("UPDATE plans SET document = ? WHERE id = ?", "{\"name\":\"new plan\"}", plan);
         db.update("UPDATE machines SET host = ? WHERE id = ?", "new-host", machine);
+        db.update("UPDATE sql_workloads SET document = ? WHERE id = ?", "{\"name\":\"new SQL\"}", workload);
         db.update("DELETE FROM experiments WHERE id = ?", experiment);
         String saved = mvc.perform(get("/api/experiment-snapshots/" + id).with(httpBasic("admin", "test-password-123")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.plan.name").value("old plan"))
@@ -77,6 +81,8 @@ class ExperimentSnapshotControllerTest {
                 .andExpect(jsonPath("$.environments[1].id").value(first.toString()))
                 .andExpect(jsonPath("$.environments[1].machines[0].host").value("old-host"))
                 .andExpect(jsonPath("$.environments[1].machines[0].labels[0]").value("test"))
+                .andExpect(jsonPath("$.sqlBindings[0].queryGroup").value("read"))
+                .andExpect(jsonPath("$.sqlBindings[0].definition.name").value("old SQL"))
                 .andReturn().getResponse().getContentAsString();
         JsonNode node = json.readTree(saved);
         assertEquals(1, node.path("schemaVersion").intValue());
@@ -123,12 +129,15 @@ class ExperimentSnapshotControllerTest {
         UUID plan = UUID.randomUUID();
         UUID environment = UUID.randomUUID();
         UUID experiment = UUID.randomUUID();
+        UUID workload = UUID.randomUUID();
         db.update("INSERT INTO plans (id, name, duration_seconds, document) VALUES (?, ?, ?, ?)",
                 plan, "plan", 1, "{\"version\":\"old\"}");
         db.update("INSERT INTO environments (id, name, component_count, document) VALUES (?, ?, ?, ?)",
                 environment, "environment", 0, "{\"version\":\"old\"}");
         db.update("INSERT INTO experiments (id, name, plan_id) VALUES (?, ?, ?)", experiment, "concurrent", plan);
         db.update("INSERT INTO experiment_environments VALUES (?, ?, ?)", experiment, environment, 0);
+        db.update("INSERT INTO sql_workloads VALUES (?, ?, ?, ?)", workload, "read", 1, "{\"version\":\"old\"}");
+        db.update("INSERT INTO experiment_sql_bindings VALUES (?, ?, ?)", experiment, "read", workload);
         CountDownLatch planRead = new CountDownLatch(1);
         CountDownLatch continueCapture = new CountDownLatch(1);
         JdbcTemplate pausingDb = new JdbcTemplate(dataSource) {
@@ -164,12 +173,14 @@ class ExperimentSnapshotControllerTest {
             new TransactionTemplate(transactions).executeWithoutResult(status -> {
                 db.update("UPDATE plans SET document = ? WHERE id = ?", "{\"version\":\"new\"}", plan);
                 db.update("UPDATE environments SET document = ? WHERE id = ?", "{\"version\":\"new\"}", environment);
+                db.update("UPDATE sql_workloads SET document = ? WHERE id = ?", "{\"version\":\"new\"}", workload);
             });
             continueCapture.countDown();
             var summary = future.get(5, TimeUnit.SECONDS);
             JsonNode snapshot = controller.get(summary.id());
             assertEquals("old", snapshot.path("plan").path("version").asText());
             assertEquals("old", snapshot.path("environments").get(0).path("definition").path("version").asText());
+            assertEquals("old", snapshot.path("sqlBindings").get(0).path("definition").path("version").asText());
         } finally {
             continueCapture.countDown();
             executor.shutdownNow();

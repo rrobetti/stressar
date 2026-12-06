@@ -742,7 +742,7 @@ STRESSAR versions reject definitions containing this field.
 
 Only uniform integer generation and integer result capture are supported;
 conditional steps and per-statement metrics are not. The controller stores and imports/exports
-versioned definitions but cannot execute them or attach them to plans. To use
+versioned definitions and can bind them to experiment plan groups, but cannot execute them. To use
 a controller export with the CLI, copy the definition under `workload.sql` and
 provide the rest of the benchmark configuration and explicit approval. Remote
 agent integration is not implemented. Existing workload types are unchanged.

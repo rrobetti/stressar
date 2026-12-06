@@ -122,12 +122,18 @@ class MachineSchemaMigrationTest {
         UUID plan = UUID.randomUUID();
         UUID environment = UUID.randomUUID();
         UUID experiment = UUID.randomUUID();
+        UUID workload = UUID.randomUUID();
         db.update("INSERT INTO plans (id, name, duration_seconds, document) VALUES (?, ?, ?, ?)", plan, "plan", 1, "{}");
         db.update("INSERT INTO environments (id, name, component_count, document) VALUES (?, ?, ?, ?)",
                 environment, "environment", 0, "{}");
         db.update("INSERT INTO experiments (id, name, plan_id) VALUES (?, ?, ?)", experiment, "experiment", plan);
         db.update("INSERT INTO experiment_environments (experiment_id, environment_id, position) VALUES (?, ?, ?)",
                 experiment, environment, 0);
+        db.update("INSERT INTO sql_workloads (id, name, statement_count, document) VALUES (?, ?, ?, ?)",
+                workload, "read", 1, "{}");
+        db.update("INSERT INTO experiment_sql_bindings (experiment_id, query_group, sql_workload_id) VALUES (?, ?, ?)",
+                experiment, "read", workload);
+        db.update("UPDATE experiments SET sql_bindings_version = 1 WHERE id = ?", experiment);
         db.execute("SHUTDOWN");
         var reopened = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
         migration.execute(reopened.getDataSource());
@@ -135,6 +141,11 @@ class MachineSchemaMigrationTest {
         assertEquals(environment, reopened.queryForObject(
                 "SELECT environment_id FROM experiment_environments WHERE experiment_id = ? ORDER BY position",
                 UUID.class, experiment));
+        assertEquals(workload, reopened.queryForObject(
+                "SELECT sql_workload_id FROM experiment_sql_bindings WHERE experiment_id = ? AND query_group = ?",
+                UUID.class, experiment, "read"));
+        assertEquals(1L, reopened.queryForObject("SELECT sql_bindings_version FROM experiments WHERE id = ?",
+                Long.class, experiment));
         reopened.execute("SHUTDOWN");
     }
 

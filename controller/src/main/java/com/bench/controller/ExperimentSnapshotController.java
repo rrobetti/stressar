@@ -42,8 +42,9 @@ class ExperimentSnapshotController {
     record Machine(UUID id, String name, String host, int sshPort, String sshUsername,
                    JsonNode labels, JsonNode groups) {}
     record Environment(UUID id, JsonNode definition, List<Machine> machines) {}
+    record SqlBinding(String queryGroup, UUID sqlWorkloadId, JsonNode definition) {}
     record Snapshot(int schemaVersion, UUID id, String capturedAt, Source experiment,
-                    JsonNode plan, List<Environment> environments) {}
+                    JsonNode plan, List<Environment> environments, List<SqlBinding> sqlBindings) {}
     private record ExperimentRow(UUID id, String name, String description, UUID planId, String plan) {}
 
     @GetMapping("/experiment-snapshots")
@@ -103,10 +104,23 @@ class ExperimentSnapshotController {
             }
             environments.add(new Environment(environmentId, parseStoredJson(definition), machines));
         }
+        List<SqlBinding> bindings = new ArrayList<>();
+        List<ExperimentSqlBindingController.Binding> bindingReferences = db.query(
+                "SELECT query_group, sql_workload_id FROM experiment_sql_bindings WHERE experiment_id = ? ORDER BY query_group",
+                (rs, row) -> new ExperimentSqlBindingController.Binding(rs.getString(1), rs.getObject(2, UUID.class)), id);
+        for (ExperimentSqlBindingController.Binding binding : bindingReferences) {
+            String definition = db.queryForObject("SELECT document FROM sql_workloads WHERE id = ?",
+                    String.class, binding.sqlWorkloadId());
+            if (definition == null) throw new IllegalStateException("Stored SQL workload has no definition");
+            bytes += size(binding.queryGroup()) + size(definition);
+            if (bytes > MAX_DOCUMENT_BYTES)
+                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Snapshot exceeds 16 MiB");
+            bindings.add(new SqlBinding(binding.queryGroup(), binding.sqlWorkloadId(), parseStoredJson(definition)));
+        }
         UUID snapshotId = UUID.randomUUID();
         Snapshot snapshot = new Snapshot(1, snapshotId, capturedAt,
                 new Source(id, experiment.name(), experiment.description(), experiment.planId()),
-                parseStoredJson(experiment.plan()), environments);
+                parseStoredJson(experiment.plan()), environments, bindings);
         String document = json.writeValueAsString(snapshot);
         if (size(document) > MAX_DOCUMENT_BYTES)
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Snapshot exceeds 16 MiB");

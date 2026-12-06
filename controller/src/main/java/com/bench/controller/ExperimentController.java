@@ -46,6 +46,7 @@ class ExperimentController {
                       List<@NotNull UUID> environmentIds) {}
     record Experiment(UUID id, String name, String description, UUID planId, List<UUID> environmentIds) {}
     record Summary(UUID id, String name, UUID planId, int environmentCount) {}
+    record CloneInput(@NotBlank @Size(max = 120) String name) {}
     private record ExperimentRow(UUID id, String name, String description, UUID planId, UUID environmentId) {}
 
     @GetMapping
@@ -92,6 +93,15 @@ class ExperimentController {
     Experiment update(@PathVariable UUID id, HttpServletRequest request) throws IOException {
         Definition definition = parse(request);
         try {
+            List<UUID> plans = db.query("SELECT plan_id FROM experiments WHERE id = ? FOR UPDATE",
+                    (rs, row) -> rs.getObject(1, UUID.class), id);
+            if (plans.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Experiment not found");
+            if (!plans.get(0).equals(definition.planId())) {
+                Integer bindingCount = db.queryForObject("SELECT COUNT(*) FROM experiment_sql_bindings WHERE experiment_id = ?",
+                        Integer.class, id);
+                if (bindingCount != null && bindingCount > 0)
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Clear SQL bindings before changing plans");
+            }
             int rows = db.update("UPDATE experiments SET name = ?, description = ?, plan_id = ? WHERE id = ?",
                     definition.name(), definition.description(), definition.planId(), id);
             if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Experiment not found");
@@ -108,6 +118,32 @@ class ExperimentController {
         if (db.update("DELETE FROM experiments WHERE id = ?", id) == 0)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Experiment not found");
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(value = "/{id}/clone", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Transactional
+    ResponseEntity<Experiment> cloneExperiment(@PathVariable UUID id, HttpServletRequest request) throws IOException {
+        byte[] body = request.getInputStream().readNBytes(4097);
+        if (body.length > 4096) throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Clone request exceeds 4 KiB");
+        CloneInput input;
+        try {
+            input = json.readValue(body, CloneInput.class);
+        } catch (JsonProcessingException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid clone request", e);
+        }
+        if (input == null || !validator.validate(input).isEmpty())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Clone name must contain 1-120 characters");
+        List<UUID> rows = db.query("SELECT id FROM experiments WHERE id = ? FOR UPDATE",
+                (rs, row) -> rs.getObject(1, UUID.class), id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Experiment not found");
+        UUID copy = UUID.randomUUID();
+        db.update("INSERT INTO experiments (id, name, description, plan_id) "
+                + "SELECT ?, ?, description, plan_id FROM experiments WHERE id = ?", copy, input.name(), id);
+        db.update("INSERT INTO experiment_environments (experiment_id, environment_id, position) "
+                + "SELECT ?, environment_id, position FROM experiment_environments WHERE experiment_id = ?", copy, id);
+        db.update("INSERT INTO experiment_sql_bindings (experiment_id, query_group, sql_workload_id) "
+                + "SELECT ?, query_group, sql_workload_id FROM experiment_sql_bindings WHERE experiment_id = ?", copy, id);
+        return ResponseEntity.status(HttpStatus.CREATED).body(get(copy));
     }
 
     private Definition parse(HttpServletRequest request) throws IOException {
