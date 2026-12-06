@@ -1,7 +1,7 @@
 package com.bench.workloads;
 
 import com.bench.config.ConnectionProvider;
-import com.bench.config.SqlWorkloadConfig;
+import com.bench.plan.SqlWorkloadConfig;
 
 import java.math.BigDecimal;
 import java.sql.Connection;

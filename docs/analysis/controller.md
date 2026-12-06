@@ -121,6 +121,21 @@ saving. The browser editor rejects integers beyond JavaScript's exact integer
 range; the CLI and API support the wider signed 64-bit range. See
 `portable-plans.md` for the supported schema and its limitations.
 
+The SQL workloads page and authenticated `/api/sql-workloads` API manage
+version 1 definitions containing named SQL statements and fixed typed JDBC
+parameters. POST and PUT accept JSON or YAML up to 1 MiB; GET `/{id}` returns
+JSON, GET `/{id}/yaml` returns YAML, and POST `/validate` validates without
+saving. Mutations and validation require CSRF protection. The raw-text editor
+avoids converting 64-bit parameter values through JavaScript numbers. The API
+and UI only store definitions: neither validation, import nor saving executes
+SQL, connects to a database or approves later execution.
+
+Definitions and exports are not encrypted or redacted. Do not put credentials
+or secrets in SQL, parameters or names. Review imported SQL before using it.
+The controller cannot yet run these definitions or attach them to plans; for
+the current CLI-only execution and approval requirements, see `docs/CONFIG.md`.
+An exported definition can be copied under `workload.sql` in a CLI YAML config.
+
 The authenticated `GET /api/components` and component catalogue page expose a
 read-only list of initial component type names and categories. Trusted Java SPI
 providers may add catalogue metadata; see `component-catalogue.md`. Entries do

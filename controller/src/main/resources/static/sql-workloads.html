@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STRESSAR SQL workloads</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <h1>SQL workloads</h1>
+  <nav class="mb-3"><a href="/">Machine inventory</a> · <a href="/plans.html">Test plans</a> · <a href="/components.html">Component catalogue</a> · <a href="/environments.html">Environments</a></nav>
+  <p>Save and share versioned SQL definitions. Saving, importing and validating never execute SQL. The controller cannot run these workloads yet.</p>
+  <p class="text-body-secondary">SQL is executable code. Review it and the target before running it elsewhere. Do not put credentials or secrets in SQL, parameters or names; definitions and exports are not encrypted or redacted.</p>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <div class="table-responsive">
+    <table class="table table-striped">
+      <thead><tr><th>Name</th><th>Statements</th><th>Actions</th></tr></thead>
+      <tbody id="workloads"></tbody>
+    </table>
+  </div>
+  <button type="button" class="btn btn-outline-primary mb-3" id="new">New workload</button>
+  <div class="mb-3">
+    <label class="form-label" for="import">Load JSON or YAML into editor</label>
+    <input id="import" class="form-control" type="file" accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml">
+  </div>
+  <form id="workload-form">
+    <h2 id="editor-title">New workload</h2>
+    <label class="form-label" for="document">Version 1 SQL workload JSON or YAML</label>
+    <textarea id="document" class="form-control font-monospace mb-3" rows="18" required spellcheck="false"></textarea>
+    <button class="btn btn-primary" type="submit" disabled>Save definition</button>
+    <button class="btn btn-outline-secondary" id="validate" type="button" disabled>Validate without saving</button>
+  </form>
+  <div id="notice" class="alert alert-success mt-3 d-none" role="status"></div>
+</main>
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/sql-workloads.js"></script>
+</body>
+</html>

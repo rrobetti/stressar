@@ -6,7 +6,7 @@ import com.bench.config.DatabaseConfig;
 import com.bench.config.OjpConfig;
 import com.bench.config.OjpPoolSharing;
 import com.bench.config.OjpVirtualConnectionMode;
-import com.bench.config.SqlWorkloadConfig;
+import com.bench.plan.SqlWorkloadConfig;
 import com.bench.config.WorkloadConfig;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;

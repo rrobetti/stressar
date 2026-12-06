@@ -1,5 +1,7 @@
 package com.bench.config;
 
+import com.bench.plan.SqlWorkloadConfig;
+
 /**
  * Workload configuration.
  */

@@ -95,4 +95,21 @@ class MachineSchemaMigrationTest {
                 "SELECT id FROM machine_reservations WHERE machine_id = ?", UUID.class, machine));
         reopened.execute("SHUTDOWN");
     }
+
+    @Test
+    void sqlWorkloadDefinitionsSurviveReopeningFileDatabase() {
+        String url = "jdbc:h2:file:" + temp.resolve("sql-workloads") + ";DB_CLOSE_ON_EXIT=FALSE";
+        var db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        migration.execute(db.getDataSource());
+        UUID id = UUID.randomUUID();
+        String document = "{\"schemaVersion\":1,\"name\":\"read\",\"statements\":[{\"name\":\"select\",\"sql\":\"SELECT 1\"}]}";
+        db.update("INSERT INTO sql_workloads (id, name, statement_count, document) VALUES (?, ?, ?, ?)",
+                id, "read", 1, document);
+        db.execute("SHUTDOWN");
+        var reopened = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        migration.execute(reopened.getDataSource());
+        assertEquals(document, reopened.queryForObject("SELECT document FROM sql_workloads WHERE id = ?", String.class, id));
+        reopened.execute("SHUTDOWN");
+    }
 }

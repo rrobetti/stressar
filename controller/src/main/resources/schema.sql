@@ -23,6 +23,13 @@ CREATE TABLE IF NOT EXISTS plans (
     document CLOB NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sql_workloads (
+    id UUID PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    statement_count INTEGER NOT NULL,
+    document CLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS environments (
     id UUID PRIMARY KEY,
     name VARCHAR(120) NOT NULL,

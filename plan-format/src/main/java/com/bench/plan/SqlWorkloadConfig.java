@@ -1,4 +1,4 @@
-package com.bench.config;
+package com.bench.plan;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -60,7 +60,9 @@ public final class SqlWorkloadConfig {
 
     public static SqlWorkloadConfig parse(Object input) {
         Map<?, ?> root = map(input, "workload.sql");
-        keys(root, "workload.sql", "name", "queryTimeoutSeconds", "statements");
+        keys(root, "workload.sql", "schemaVersion", "name", "queryTimeoutSeconds", "statements");
+        if (root.containsKey("schemaVersion") && integer(root.get("schemaVersion"), "schemaVersion") != 1)
+            throw new IllegalArgumentException("Unsupported schemaVersion; expected 1");
         String name = label(root.get("name"), "workload.sql.name", 120);
         int timeout = 0;
         if (root.containsKey("queryTimeoutSeconds")) {

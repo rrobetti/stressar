@@ -6,6 +6,7 @@ import com.bench.cli.RunCommand;
 import com.bench.cli.SweepCommand;
 import com.bench.config.BenchmarkConfig;
 import com.bench.config.ConnectionProvider;
+import com.bench.plan.PortableSqlWorkload;
 import com.google.gson.JsonParser;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.Rule;
@@ -54,6 +55,7 @@ public class SqlWorkloadTest {
         String yaml = "workload:\n"
                 + "  type: CUSTOM_SQL\n"
                 + "  sql:\n"
+                + "    schemaVersion: 1\n"
                 + "    name: custom transaction\n"
                 + "    queryTimeoutSeconds: 2\n"
                 + "    statements:\n"
@@ -127,6 +129,8 @@ public class SqlWorkloadTest {
             assertThrows(IllegalArgumentException.class, () -> config(prefix + invalid));
         }
         assertThrows(IllegalArgumentException.class, () -> config("workload:\n  type: CUSTOM_SQL\n"));
+        assertThrows(IllegalArgumentException.class, () -> config(prefix.replace("name: test", "schemaVersion: 2\n    name: test")
+                + "      - {name: x, sql: 'SELECT 1'}\n"));
         assertThrows(IllegalArgumentException.class,
                 () -> config("workload:\n  type: W1_READ_ONLY\n  sql: {}\n"));
         assertThrows(org.yaml.snakeyaml.error.YAMLException.class, () -> config(prefix
@@ -151,6 +155,18 @@ public class SqlWorkloadTest {
         cli.setErr(new java.io.PrintWriter(new java.io.StringWriter()));
         assertTrue(cli.execute("--config", file.toString(), "--output", output.toString()) != 0);
         assertTrue(Files.notExists(output));
+    }
+
+    @Test
+    public void portableSqlYamlCanBeEmbeddedInLegacyCliConfig() throws Exception {
+        String portable = "{\"schemaVersion\":1,\"name\":\"portable\","
+                + "\"statements\":[{\"name\":\"select\",\"sql\":\"SELECT ?\","
+                + "\"parameters\":[{\"type\":\"LONG\",\"value\":9223372036854775807}]}]}";
+        String yaml = PortableSqlWorkload.parse(portable).toYaml().lines()
+                .map(line -> "    " + line + "\n").collect(java.util.stream.Collectors.joining());
+        BenchmarkConfig config = config("workload:\n  type: CUSTOM_SQL\n  sql:\n" + yaml);
+        assertEquals(Long.MAX_VALUE, config.getWorkload().getSql().getStatements().get(0)
+                .getParameters().get(0).getValue());
     }
 
     @Test

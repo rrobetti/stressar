@@ -675,7 +675,9 @@ workload:
   type: CUSTOM_SQL
   openLoop: false
   concurrency: 1
+  warmupSeconds: 0
   durationSeconds: 30
+  cooldownSeconds: 0
   sql:
     name: lookup
     queryTimeoutSeconds: 5
@@ -699,9 +701,11 @@ statement; enforcement is driver-dependent and it does not bound connection
 acquisition, commit or rollback.
 
 These are fixed parameters, not generated values, variable capture, conditional
-steps or per-statement metrics. No controller API, UI, portable plan execution,
-or remote-agent integration is provided yet. Existing workload types are
-unchanged.
+steps or per-statement metrics. The controller stores and imports/exports
+versioned definitions but cannot execute them or attach them to plans. To use
+a controller export with the CLI, copy the definition under `workload.sql` and
+provide the rest of the benchmark configuration and explicit approval. Remote
+agent integration is not implemented. Existing workload types are unchanged.
 
 ## Parameter Distributions
 
