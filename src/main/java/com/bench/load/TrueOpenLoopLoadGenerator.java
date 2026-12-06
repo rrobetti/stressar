@@ -3,8 +3,11 @@ package com.bench.load;
 import com.bench.metrics.MetricsCollector;
 import com.bench.workloads.Workload;
 
-import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.atomic.AtomicLong;
@@ -45,13 +48,19 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
     private final int targetRps;
     private final int numWorkers;
     private final long shutdownAwaitMs;
-    private ExecutorService workers;
+    private final int queueCapacity;
+    private ThreadPoolExecutor workers;
     private Thread dispatcherThread;
     
     // Metrics for open-loop correctness
     private final AtomicLong schedulingDelaysNanos = new AtomicLong(0);
     private final AtomicLong missedOpportunities = new AtomicLong(0);
     private final AtomicLong attemptedOps = new AtomicLong(0);
+    private final AtomicLong rejectedOps = new AtomicLong(0);
+    private final AtomicLong cancelledQueuedOps = new AtomicLong(0);
+    private final AtomicLong workerQueueDelayNanos = new AtomicLong(0);
+    private final AtomicLong startedOps = new AtomicLong(0);
+    private final AtomicLong incompleteActiveOps = new AtomicLong(0);
     
     /**
      * Create a true open-loop load generator with an explicit worker-pool size and
@@ -70,16 +79,32 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
     public TrueOpenLoopLoadGenerator(Workload workload, MetricsCollector metrics,
                                      MetricsCollector intervalMetrics, int targetRps,
                                      int numWorkers, long shutdownAwaitMs) {
+        this(workload, metrics, intervalMetrics, targetRps, numWorkers, shutdownAwaitMs, 0);
+    }
+
+    /**
+     * Queue capacity 0 uses the worker count; -1 selects the legacy unbounded queue.
+     */
+    public TrueOpenLoopLoadGenerator(Workload workload, MetricsCollector metrics,
+                                     MetricsCollector intervalMetrics, int targetRps,
+                                     int numWorkers, long shutdownAwaitMs, int queueCapacity) {
         super(workload, metrics, intervalMetrics);
         if (numWorkers < 1) {
             throw new IllegalArgumentException("numWorkers must be >= 1, got " + numWorkers);
         }
+        if (targetRps < 1 || targetRps > 1_000_000_000) {
+            throw new IllegalArgumentException("targetRps must be between 1 and 1000000000");
+        }
         if (shutdownAwaitMs < 0) {
             throw new IllegalArgumentException("shutdownAwaitMs must be >= 0, got " + shutdownAwaitMs);
+        }
+        if (queueCapacity < -1) {
+            throw new IllegalArgumentException("queueCapacity must be -1, 0, or a positive integer");
         }
         this.targetRps = targetRps;
         this.numWorkers = numWorkers;
         this.shutdownAwaitMs = shutdownAwaitMs;
+        this.queueCapacity = queueCapacity == 0 ? numWorkers : queueCapacity;
     }
 
     /**
@@ -139,10 +164,16 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
         }
         
         stopping.set(false);
-        workers = Executors.newFixedThreadPool(numWorkers);
+        BlockingQueue<Runnable> queue = queueCapacity == -1
+                ? new LinkedBlockingQueue<>() : new ArrayBlockingQueue<>(queueCapacity);
+        workers = new ThreadPoolExecutor(numWorkers, numWorkers, 0L, TimeUnit.MILLISECONDS,
+                queue, new ThreadPoolExecutor.AbortPolicy());
+        if (queueCapacity == -1) {
+            logger.warn("Legacy unbounded open-loop queue enabled; saturation may exhaust memory");
+        }
         
-        logger.info("Starting true open-loop load generator: target={} rps, workers={}", 
-                   targetRps, numWorkers);
+        logger.info("Starting true open-loop load generator: target={} rps, workers={}, queue capacity={}",
+                   targetRps, numWorkers, queueCapacity == -1 ? "unbounded" : queueCapacity);
         
         // Start dispatcher thread
         dispatcherThread = new Thread(this::dispatchLoop, "open-loop-dispatcher");
@@ -196,9 +227,9 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
             submitOperationToPool();
         }
         
-        logger.info("Dispatcher stopped. Total attempted ops: {}, missed opportunities: {}, " +
-                   "total scheduling delay: {} ms", 
-                   attemptedOps.get(), missedOpportunities.get(), 
+        logger.info("Dispatcher stopped. Total attempted ops: {}, missed opportunities: {}, rejected ops: {}, " +
+                   "total scheduling delay: {} ms",
+                   attemptedOps.get(), missedOpportunities.get(), rejectedOps.get(),
                    schedulingDelaysNanos.get() / 1_000_000);
     }
 
@@ -206,13 +237,19 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
         // Submit operation to worker pool (if not stopping)
         if (!stopping.get()) {
             attemptedOps.incrementAndGet();
-            workers.submit(() -> {
-                try {
+            long enqueuedAt = System.nanoTime();
+            try {
+                workers.execute(() -> {
+                    workerQueueDelayNanos.addAndGet(System.nanoTime() - enqueuedAt);
+                    startedOps.incrementAndGet();
                     executeWorkload();
-                } catch (Exception e) {
-                    logger.error("Error executing workload", e);
+                });
+            } catch (RejectedExecutionException e) {
+                long count = rejectedOps.incrementAndGet();
+                if (count == 1) {
+                    logger.warn("Open-loop worker queue is full; rejected operations will be reported in the summary");
                 }
-            });
+            }
         }
     }
 
@@ -236,7 +273,16 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
             workers.shutdown();
             if (!workers.awaitTermination(shutdownAwaitMs, TimeUnit.MILLISECONDS)) {
                 logger.warn("Worker pool did not drain within {} ms; forcing shutdown", shutdownAwaitMs);
-                workers.shutdownNow();
+                int cancelled = workers.shutdownNow().size();
+                cancelledQueuedOps.addAndGet(cancelled);
+                if (cancelled > 0) {
+                    logger.warn("Cancelled {} queued operations during forced shutdown", cancelled);
+                }
+                if (!workers.awaitTermination(1, TimeUnit.SECONDS)) {
+                    int incomplete = workers.getActiveCount();
+                    incompleteActiveOps.set(incomplete);
+                    logger.warn("{} operations remained active after forced shutdown; results are incomplete", incomplete);
+                }
             }
         }
         
@@ -254,6 +300,11 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
         attemptedOps.set(0);
         missedOpportunities.set(0);
         schedulingDelaysNanos.set(0);
+        rejectedOps.set(0);
+        cancelledQueuedOps.set(0);
+        workerQueueDelayNanos.set(0);
+        startedOps.set(0);
+        incompleteActiveOps.set(0);
     }
 
     /**
@@ -268,6 +319,34 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
      */
     public long getMissedOpportunities() {
         return missedOpportunities.get();
+    }
+
+    public long getRejectedOps() {
+        return rejectedOps.get();
+    }
+
+    public long getCancelledQueuedOps() {
+        return cancelledQueuedOps.get();
+    }
+
+    public int getPendingOps() {
+        return workers == null ? 0 : workers.getQueue().size();
+    }
+
+    public int getQueueCapacity() {
+        return queueCapacity;
+    }
+
+    public long getWorkerQueueDelayNanos() {
+        return workerQueueDelayNanos.get();
+    }
+
+    public long getStartedOps() {
+        return startedOps.get();
+    }
+
+    public long getIncompleteActiveOps() {
+        return incompleteActiveOps.get();
     }
     
     /**

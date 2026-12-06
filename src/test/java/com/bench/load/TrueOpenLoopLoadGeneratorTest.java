@@ -1,8 +1,15 @@
 package com.bench.load;
 
+import com.bench.metrics.MetricsCollector;
+import com.bench.workloads.Workload;
 import org.junit.Test;
 
+import java.sql.SQLException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -79,5 +86,142 @@ public class TrueOpenLoopLoadGeneratorTest {
         int high = TrueOpenLoopLoadGenerator.autoSizeWorkers(100, 30_000, 0);
         assertTrue("workers should not decrease with higher RPS", low <= mid);
         assertTrue("workers should not decrease with higher RPS", mid <= high);
+    }
+
+    @Test
+    public void boundedQueueReportsSaturationAndForcedDrainLoss() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Workload blocking = new Workload(null, 42, 1, 1, false, 1) {
+            @Override
+            public void execute() throws SQLException {
+                started.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new SQLException("interrupted", e);
+                }
+            }
+
+            @Override
+            public String getName() {
+                return "blocked";
+            }
+        };
+        TrueOpenLoopLoadGenerator generator = new TrueOpenLoopLoadGenerator(
+                blocking, new MetricsCollector(), new MetricsCollector(), 1000, 1, 10);
+        try {
+            generator.start();
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (generator.getRejectedOps() == 0 && System.nanoTime() < deadline) {
+                Thread.sleep(2);
+            }
+            assertTrue("saturation must be reported", generator.getRejectedOps() > 0);
+            assertEquals(1, generator.getQueueCapacity());
+            assertEquals(1, generator.getPendingOps());
+            generator.stop();
+            assertEquals(1, generator.getCancelledQueuedOps());
+        } finally {
+            release.countDown();
+            generator.stop();
+        }
+    }
+
+    @Test
+    public void rejectsInvalidSchedulingAndQueueConfiguration() {
+        assertThrows(IllegalArgumentException.class, () -> new TrueOpenLoopLoadGenerator(
+                null, new MetricsCollector(), new MetricsCollector(), 0, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new TrueOpenLoopLoadGenerator(
+                null, new MetricsCollector(), new MetricsCollector(), 1, 1, 0, -2));
+    }
+
+    @Test
+    public void recordsTimeBetweenSubmissionAndWorkerStart() throws Exception {
+        CountDownLatch firstStarted = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch secondStarted = new CountDownLatch(2);
+        Workload blocking = new Workload(null, 42, 1, 1, false, 1) {
+            @Override
+            public void execute() throws SQLException {
+                firstStarted.countDown();
+                secondStarted.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new SQLException("interrupted", e);
+                }
+            }
+
+            @Override
+            public String getName() {
+                return "blocked";
+            }
+        };
+        TrueOpenLoopLoadGenerator generator = new TrueOpenLoopLoadGenerator(
+                blocking, new MetricsCollector(), new MetricsCollector(), 1000, 1, 1000);
+        try {
+            generator.start();
+            assertTrue(firstStarted.await(2, TimeUnit.SECONDS));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (generator.getPendingOps() == 0 && System.nanoTime() < deadline) {
+                Thread.sleep(2);
+            }
+            assertEquals(1, generator.getPendingOps());
+            Thread.sleep(10);
+            release.countDown();
+            assertTrue(secondStarted.await(2, TimeUnit.SECONDS));
+            generator.stop();
+            assertTrue(generator.getWorkerQueueDelayNanos() >= TimeUnit.MILLISECONDS.toNanos(10));
+            assertTrue(generator.getStartedOps() >= 2);
+        } finally {
+            release.countDown();
+            generator.stop();
+        }
+    }
+
+    @Test
+    public void reportsWorkersStillRunningAfterForcedShutdown() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Workload blocking = new Workload(null, 42, 1, 1, false, 1) {
+            @Override
+            public void execute() {
+                started.countDown();
+                boolean interrupted = false;
+                while (true) {
+                    try {
+                        release.await();
+                        break;
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+                if (interrupted) Thread.currentThread().interrupt();
+            }
+
+            @Override
+            public String getName() {
+                return "uninterruptible";
+            }
+        };
+        TrueOpenLoopLoadGenerator generator = new TrueOpenLoopLoadGenerator(
+                blocking, new MetricsCollector(), new MetricsCollector(), 1000, 1, 10, -1);
+        try {
+            generator.start();
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (generator.getPendingOps() < 2 && System.nanoTime() < deadline) Thread.sleep(2);
+            assertTrue(generator.getPendingOps() >= 2);
+            assertEquals(0, generator.getRejectedOps());
+            generator.stop();
+            assertEquals(1, generator.getIncompleteActiveOps());
+            assertTrue(generator.getCancelledQueuedOps() >= 2);
+        } finally {
+            release.countDown();
+            generator.stop();
+        }
     }
 }

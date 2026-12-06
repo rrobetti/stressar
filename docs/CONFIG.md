@@ -370,6 +370,15 @@ workload:
   openLoopMaxConcurrency: 4000  # explicit override; bypasses auto cap
 ```
 
+The open-loop dispatcher uses a bounded queue by default, with capacity equal
+to the worker count. When it fills, new dispatch attempts are rejected and
+reported rather than accumulating indefinitely. This changes overload behavior
+relative to older releases. Set `workload.openLoopQueueCapacity` to a positive
+number to choose a different bound, `0` for the default, or `-1` to explicitly
+restore the legacy unbounded queue (which can exhaust memory). Rejections are
+load-generator saturation, not database errors; inspect the open-loop fields
+in the summary before interpreting throughput and latency.
+
 #### Closed-Loop Mode
 
 **Configuration:**

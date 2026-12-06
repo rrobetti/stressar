@@ -174,8 +174,14 @@ queueDepthMax                   — peak connection-pool queue depth (optional)
 **Open-loop–specific fields** (present when `openLoop: true`):
 
 ```
-runInfo.openLoopAttemptedOps         — total operations submitted by dispatcher
+runInfo.openLoopAttemptedOps         — dispatcher attempts, including rejected attempts
 runInfo.openLoopMissedOpportunities  — send slots skipped because system fell behind
+runInfo.openLoopRejectedOps          — attempts rejected by the saturated worker queue
+runInfo.openLoopCancelledQueuedOps   — queued operations discarded during forced shutdown
+runInfo.openLoopIncompleteActiveOps  — active workers remaining after forced shutdown
+runInfo.openLoopQueueCapacity        — queue capacity; -1 means legacy unbounded mode
+runInfo.openLoopStartedOps           — operations that reached a worker
+runInfo.openLoopWorkerQueueDelayMs    — cumulative time from submission to worker start
 runInfo.openLoopSchedulingDelayMs    — cumulative dispatcher scheduling delay in ms
 ```
 
@@ -271,8 +277,14 @@ These fields appear in `summary.json > runInfo` when `openLoop: true`.
 
 | Field | Description |
 |-------|-------------|
-| `openLoopAttemptedOps` | Total send-slots the dispatcher processed. |
+| `openLoopAttemptedOps` | Total send-slots the dispatcher processed, including queue rejections. |
 | `openLoopMissedOpportunities` | Send-slots skipped because `System.nanoTime()` was already past the scheduled send time by more than one interval. A non-zero value means the system is over capacity. |
+| `openLoopRejectedOps` | Dispatch attempts rejected because the worker queue was full; distinct from database errors and missed scheduling opportunities. |
+| `openLoopCancelledQueuedOps` | Queued operations discarded when the shutdown drain timeout expired. |
+| `openLoopIncompleteActiveOps` | Approximate active worker count after forced shutdown and an additional one-second wait. A nonzero value means the final measurement is incomplete and may still change. |
+| `openLoopQueueCapacity` | Maximum pending operations, or -1 in explicitly selected legacy unbounded mode. |
+| `openLoopStartedOps` | Operations that began execution on a worker. |
+| `openLoopWorkerQueueDelayMs` | Sum of submission-to-worker-start delays for started operations, including thread startup overhead. |
 | `openLoopSchedulingDelayMs` | Cumulative sum of how many nanoseconds late each dispatch was (divided by 1,000,000 for ms). Captures OS and JVM scheduling jitter. |
 
 The dispatcher uses **absolute time-based scheduling** (`nextSendTimeNanos += intervalNanos`).
@@ -281,6 +293,11 @@ issues a burst of catch-up requests. This is critical for correct open-loop
 measurement.
 
 Source: `TrueOpenLoopLoadGenerator.java`.
+
+Counters reset at the warmup boundary, but queued and in-flight operations are
+not drained there. An operation enqueued during warmup may begin or complete in
+measurement; queue delay is attributed when its worker starts. The current
+runner does not yet provide exact phase-boundary attribution.
 
 ---
 
@@ -503,7 +520,7 @@ Source: `HistogramAggregator.java`, `ansible/scripts/generate_report.sh`.
 
 | # | Issue | Impact |
 |---|-------|--------|
-| 1 | **Latency clock starts at actual send, not scheduled time.** The gap between when the dispatcher submitted a task and when the worker thread actually started it is not included in the per-operation latency. This gap is tracked as `openLoopSchedulingDelayMs` in aggregate but not per-operation. | Reported latencies may understate end-to-end response time under heavy contention for worker threads. |
+| 1 | **Latency clock starts at worker execution, not scheduled time.** Worker queue delay is separately reported in aggregate as `openLoopWorkerQueueDelayMs`, not included in latency percentiles. Dispatcher scheduling delay is a different measurement. | Reported latencies may understate end-to-end response time under heavy contention for worker threads. |
 | 2 | **No cross-replica clock synchronisation.** Each bench JVM uses its own `System.currentTimeMillis()` for `timestamp_iso`. Merging timeseries from different machines assumes clocks are within NTP-synchronised bounds (≤ 10 ms drift). | Timeseries from LG-1 and LG-2 may have small timestamp offsets. |
 | 3 | **`appRssMedian` schema field is not populated and misleading for OJP.** Java holds memory from the OS after GC; OS RSS overstates live heap. The field is retained in the schema for non-JVM SUTs. For OJP, use `heap_used_mb` from the `jstat` side-car CSV (§5). | RSS would have been 2–5× the actual live heap for OJP. |
 | 4 | **OJP server-side pool occupancy and queue depth not yet collected.** These require OJP to expose a management API or JMX MBean. | Cannot directly observe server-side back-pressure without OJP instrumentation. |

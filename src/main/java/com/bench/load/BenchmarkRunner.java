@@ -78,7 +78,8 @@ public class BenchmarkRunner {
                 long shutdownAwaitMs = (long) connectionTimeoutMs + 5_000L;
                 trueOpenLoop = new TrueOpenLoopLoadGenerator(workload, metrics, intervalMetrics,
                                                              config.getWorkload().getTargetRps(),
-                                                             numWorkers, shutdownAwaitMs);
+                                                             numWorkers, shutdownAwaitMs,
+                                                             config.getWorkload().getOpenLoopQueueCapacity());
                 loadGen = trueOpenLoop;
                 logger.info("Load mode: true open-loop (absolute time-based), target RPS: {}, "
                         + "workers: {} (override: {}, connectionTimeoutMs: {}, shutdownAwaitMs: {})",
@@ -229,6 +230,12 @@ public class BenchmarkRunner {
             if (trueOpenLoop != null) {
                 runInfo.openLoopAttemptedOps = trueOpenLoop.getAttemptedOps();
                 runInfo.openLoopMissedOpportunities = trueOpenLoop.getMissedOpportunities();
+                runInfo.openLoopRejectedOps = trueOpenLoop.getRejectedOps();
+                runInfo.openLoopCancelledQueuedOps = trueOpenLoop.getCancelledQueuedOps();
+                runInfo.openLoopIncompleteActiveOps = trueOpenLoop.getIncompleteActiveOps();
+                runInfo.openLoopQueueCapacity = trueOpenLoop.getQueueCapacity();
+                runInfo.openLoopStartedOps = trueOpenLoop.getStartedOps();
+                runInfo.openLoopWorkerQueueDelayMs = trueOpenLoop.getWorkerQueueDelayNanos() / 1_000_000.0;
                 runInfo.openLoopSchedulingDelayMs = trueOpenLoop.getSchedulingDelaysNanos() / 1_000_000.0;
             }
 

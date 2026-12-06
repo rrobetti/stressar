@@ -19,6 +19,38 @@ remotely controlled multi-step execution. Existing playbooks and inventory
 assumptions are not a safe general-purpose provisioning API. Existing benchmark
 networking assumptions do not establish security for a management plane.
 
+### Concrete integration findings
+
+* `BenchmarkRunner` creates a connection provider, workload and load generator
+  for one run and resets cumulative and interval metrics after warmup. Its
+  generator API only exposes start/stop, not atomic live reconfiguration.
+  Queued and in-flight work can cross the warmup boundary, so resets alone
+  cannot provide precise phase attribution. A distributed engine must add
+  operation-level phase identity rather than relying on these resets.
+* `TrueOpenLoopLoadGenerator` uses absolute scheduling and records missed slots.
+  It now bounds its worker queue by default and exposes queue rejections,
+  forced cancellations and aggregate worker wait separately from dispatcher
+  scheduling delay. Explicit legacy unbounded mode exists for compatibility.
+  The current collector still does not provide per-operation queue-delay
+  histograms or per-group phase metrics.
+* `HistogramAggregator` merges HDR histogram counts, while
+  `SystemMetricsCollector` measures the local bench JVM rather than remote
+  database machines. Prometheus infrastructure metrics must be attributed to
+  the machines that produced them, not inferred from that JVM.
+* Connection and workload factories are switches over built-in types; adapting
+  them requires a compatible provider boundary rather than a controller
+  dependency on the OJP driver.
+* Existing `setup.yml` uses fixed inventory groups and includes database
+  initialization and snapshot restoration, and `teardown.yml` stops services
+  and resets database statistics. These operations are not interchangeable
+  with general safe environment teardown. Some existing scripts interpolate
+  credentials and shell commands and use `ignore_errors`; they require a
+  security and idempotency review before controller use.
+* The baseline has YAML CLI examples and JUnit tests, but no controller,
+  authenticated remote protocol or end-to-end distributed integration tests.
+  The initial controller and portable-plan subset added here do not close those
+  gaps.
+
 ## Boundaries and decisions
 
 * Keep the CLI as the distribution entry point and introduce the controller as

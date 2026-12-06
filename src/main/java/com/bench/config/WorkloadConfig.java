@@ -17,6 +17,7 @@ public class WorkloadConfig {
     // Open-loop worker-pool sizing override. 0 or negative => auto-size from
     // targetRps × connectionTimeoutMs (Little's Law) in BenchmarkRunner.
     private int openLoopMaxConcurrency = 0;
+    private int openLoopQueueCapacity = 0;
     
     // Workload-specific parameters
     private double queryAPercent = 0.30;  // For W1
@@ -160,6 +161,14 @@ public class WorkloadConfig {
 
     public int getOpenLoopMaxConcurrency() {
         return openLoopMaxConcurrency;
+    }
+
+    public int getOpenLoopQueueCapacity() {
+        return openLoopQueueCapacity;
+    }
+
+    public void setOpenLoopQueueCapacity(int openLoopQueueCapacity) {
+        this.openLoopQueueCapacity = openLoopQueueCapacity;
     }
 
     public void setOpenLoopMaxConcurrency(int openLoopMaxConcurrency) {

@@ -5,6 +5,7 @@
 - [x] Add a limited, versioned JSON/YAML plan validator and converter to the existing CLI.
 - [x] Add a loopback-only Java 21 Spring Boot controller with authentication and persistent basic machine definitions.
 - [x] Add persistent basic plan definitions with shared JSON/YAML validation, import/export and a step editor.
+- [x] Bound the existing open-loop worker queue by default and report saturation, queued cancellations and worker delays.
 - [ ] Machine SSH credentials, connectivity, discovery, reservations, labels and groups.
 - [ ] Complete detailed security, data model, API and execution design as each phase is implemented.
 - [ ] Phase 1: Java 21 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.

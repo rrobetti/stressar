@@ -37,4 +37,14 @@ public class ConfigLoaderTest {
 
         assertEquals(12345, config.getConnectionTimeout());
     }
+
+    @Test
+    public void loadsExplicitOpenLoopQueueSetting() throws Exception {
+        File yaml = temp.newFile("queue.yaml");
+        try (FileWriter writer = new FileWriter(yaml)) {
+            writer.write("workload:\n  type: W1_READ_ONLY\n  openLoopQueueCapacity: -1\n");
+        }
+        assertEquals(-1, ConfigLoader.loadFromYaml(yaml.getAbsolutePath())
+                .getWorkload().getOpenLoopQueueCapacity());
+    }
 }

@@ -181,6 +181,9 @@ public class ConfigLoader {
         if (wlData.containsKey("openLoopMaxConcurrency")) {
             wlConfig.setOpenLoopMaxConcurrency((Integer) wlData.get("openLoopMaxConcurrency"));
         }
+        if (wlData.containsKey("openLoopQueueCapacity")) {
+            wlConfig.setOpenLoopQueueCapacity((Integer) wlData.get("openLoopQueueCapacity"));
+        }
     }
 
     private static void applyWorkloadTiming(Map<String, Object> wlData, WorkloadConfig wlConfig) {
