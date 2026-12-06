@@ -4,6 +4,8 @@ import com.bench.metrics.SummaryWriter;
 import com.bench.report.HistogramAggregator;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.HdrHistogram.Histogram;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -13,12 +15,14 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Aggregates benchmark results across multiple runs and instances.
@@ -52,8 +56,8 @@ public class AggregateCommand implements Callable<Integer> {
         Map<String, List<RunData>> groupedRuns = scanAndGroupRuns(inputPath);
         
         if (groupedRuns.isEmpty()) {
-            logger.warn("No benchmark runs found in: {}", inputDir);
-            return 0;
+            logger.error("No benchmark runs found in: {}", inputDir);
+            return 1;
         }
         
         logger.info("Found {} unique configurations with multiple runs", groupedRuns.size());
@@ -81,20 +85,17 @@ public class AggregateCommand implements Callable<Integer> {
     private Map<String, List<RunData>> scanAndGroupRuns(Path rootPath) throws Exception {
         Map<String, List<RunData>> grouped = new HashMap<>();
         
-        // Walk directory tree looking for summary.json files
-        Files.walk(rootPath)
-            .filter(p -> p.getFileName().toString().equals("summary.json"))
-            .forEach(summaryPath -> {
+        try (Stream<Path> paths = Files.walk(rootPath)) {
+            for (Path summaryPath : paths.filter(p -> p.getFileName().toString().equals("summary.json"))
+                    .collect(Collectors.toList())) {
                 try {
                     RunData runData = parseRunMetadata(rootPath, summaryPath);
-                    if (runData != null) {
-                        String key = generateGroupKey(runData);
-                        grouped.computeIfAbsent(key, k -> new ArrayList<>()).add(runData);
-                    }
+                    grouped.computeIfAbsent(generateGroupKey(runData), k -> new ArrayList<>()).add(runData);
                 } catch (Exception e) {
-                    logger.warn("Failed to process: {}", summaryPath, e);
+                    throw new IOException("Failed to process summary: " + summaryPath, e);
                 }
-            });
+            }
+        }
         
         return grouped;
     }
@@ -102,21 +103,43 @@ public class AggregateCommand implements Callable<Integer> {
     private RunData parseRunMetadata(Path rootPath, Path summaryPath) throws Exception {
         // Read summary.json to get metadata
         SummaryWriter.SummaryData summary;
+        boolean countsPresent;
         try (FileReader reader = new FileReader(summaryPath.toFile())) {
-            summary = gson.fromJson(reader, SummaryWriter.SummaryData.class);
+            JsonObject document = JsonParser.parseReader(reader).getAsJsonObject();
+            countsPresent = document.has("totalRequests") && document.has("successfulRequests")
+                    && document.has("failedRequests");
+            summary = gson.fromJson(document, SummaryWriter.SummaryData.class);
+            if (summary == null || summary.latencyMs == null) {
+                throw new IOException("Missing summary or latency metrics");
+            }
+            requireNumbers(document, "attemptedRps", "achievedThroughputRps", "errorRate");
+            requireNumbers(document.getAsJsonObject("latencyMs"), "p50", "p95", "p99", "p999", "max");
+            if (summary.errorRate > 1) throw new IOException("Invalid error rate");
+            if (countsPresent) {
+                long total = document.get("totalRequests").getAsBigDecimal().longValueExact();
+                long success = document.get("successfulRequests").getAsBigDecimal().longValueExact();
+                long failed = document.get("failedRequests").getAsBigDecimal().longValueExact();
+                if (total < 0 || success < 0 || failed < 0 || Math.addExact(success, failed) != total) {
+                    throw new IOException("Invalid request counts");
+                }
+                if (success == 0) throw new IOException("No successful operations with latency samples");
+            } else if (document.has("totalRequests") || document.has("successfulRequests")
+                    || document.has("failedRequests")) {
+                throw new IOException("Incomplete request counts");
+            }
         }
         
         RunData data = new RunData();
         data.summaryPath = summaryPath;
         data.summary = summary;
+        data.countsPresent = countsPresent;
         
         // Extract from path structure: results/raw/{timestamp}/{sut}/{workload}/{level}/{run_or_instance}/...
         Path relativePath = rootPath.relativize(summaryPath.getParent());
         String[] parts = relativePath.toString().split(java.util.regex.Pattern.quote(File.separator));
         
         if (parts.length < 4) {
-            logger.warn("Unexpected path structure: {}", relativePath);
-            return null;
+            throw new IOException("Unexpected path structure: " + relativePath);
         }
         
         int idx = 0;
@@ -131,15 +154,24 @@ public class AggregateCommand implements Callable<Integer> {
         } else if (levelDir.startsWith("overload_")) {
             data.rps = Integer.parseInt(levelDir.substring(9));
             data.isOverload = true;
+        } else {
+            throw new IOException("Unrecognized load level: " + levelDir);
         }
+        if (data.rps < 1) throw new IOException("Load level must be positive");
         
-        // Parse run number or instance ID if present
-        if (idx < parts.length) {
-            String runOrInstance = parts[idx];
+        // A repetition may contain multiple instance directories.
+        while (idx < parts.length) {
+            String runOrInstance = parts[idx++];
             if (runOrInstance.startsWith("run_")) {
+                if (data.runNumber >= 0 || data.instanceId >= 0) throw new IOException("Invalid run directory order");
                 data.runNumber = Integer.parseInt(runOrInstance.substring(4));
+                if (data.runNumber < 0) throw new IOException("Negative run ID");
             } else if (runOrInstance.startsWith("instance_")) {
+                if (data.instanceId >= 0) throw new IOException("Duplicate instance directory");
                 data.instanceId = Integer.parseInt(runOrInstance.substring(9));
+                if (data.instanceId < 0) throw new IOException("Negative instance ID");
+            } else {
+                throw new IOException("Unrecognized run directory: " + runOrInstance);
             }
         }
         
@@ -151,10 +183,24 @@ public class AggregateCommand implements Callable<Integer> {
         
         return data;
     }
+
+    private void requireNumbers(JsonObject object, String... names) throws IOException {
+        for (String name : names) {
+            if (!object.has(name) || !object.get(name).isJsonPrimitive()
+                    || !object.getAsJsonPrimitive(name).isNumber()) {
+                throw new IOException("Missing or invalid metric: " + name);
+            }
+            double value = object.get(name).getAsDouble();
+            if (!Double.isFinite(value) || value < 0) {
+                throw new IOException("Invalid metric: " + name);
+            }
+        }
+    }
     
     private String generateGroupKey(RunData data) {
         // Group by timestamp, SUT, workload, and RPS level
-        return String.format("%s/%s/%s/%d", data.timestamp, data.sut, data.workload, data.rps);
+        return String.format("%s/%s/%s/%s_%d", data.timestamp, data.sut, data.workload,
+                data.isOverload ? "overload" : "rps", data.rps);
     }
     
     private AggregatedResult aggregateRuns(String key, List<RunData> runs) throws Exception {
@@ -164,35 +210,63 @@ public class AggregateCommand implements Callable<Integer> {
         result.timestamp = parts[0];
         result.sut = parts[1];
         result.workload = parts[2];
-        result.rps = Integer.parseInt(parts[3]);
-        result.numRuns = runs.size();
-        
-        // Check if these are multiple instances of the same run or multiple repetitions
-        boolean hasMultipleInstances = runs.stream().anyMatch(r -> r.instanceId >= 0);
-        boolean hasMultipleRuns = runs.stream().anyMatch(r -> r.runNumber > 0);
-        
-        if (hasMultipleInstances) {
-            // Aggregate across instances (same run, different replicas)
-            result = aggregateInstances(result, runs);
+        result.level = parts[3].substring(0, parts[3].lastIndexOf('_'));
+        result.rps = Integer.parseInt(parts[3].substring(parts[3].lastIndexOf('_') + 1));
+
+        Map<Integer, List<RunData>> repetitions = runs.stream()
+                .collect(Collectors.groupingBy(run -> run.runNumber, TreeMap::new, Collectors.toList()));
+        if (repetitions.size() > 1 && repetitions.containsKey(-1)) {
+            throw new IOException("Cannot combine runs with and without repetition IDs: " + key);
         }
-        
-        if (hasMultipleRuns) {
-            // Aggregate across repetitions (different runs)
-            result = aggregateRepetitions(result, runs);
+        List<AggregatedResult> perRun = new ArrayList<>();
+        for (List<RunData> repetition : repetitions.values()) {
+            AggregatedResult one = new AggregatedResult();
+            if (repetition.stream().anyMatch(run -> run.instanceId >= 0)) {
+                Set<Integer> instances = new HashSet<>();
+                int expectedInstances = -1;
+                for (RunData run : repetition) {
+                    if (run.instanceId < 0 || !instances.add(run.instanceId)) {
+                        throw new IOException("Missing or duplicate instance ID in " + key);
+                    }
+                    if (run.summary.runInfo == null || run.summary.runInfo.totalInstances < 1) {
+                        throw new IOException("Missing expected instance count in " + run.summaryPath);
+                    }
+                    if (run.instanceId >= run.summary.runInfo.totalInstances
+                            || run.summary.runInfo.instanceId != run.instanceId) {
+                        throw new IOException("Invalid or mismatched instance ID in " + run.summaryPath);
+                    }
+                    if (expectedInstances != -1 && expectedInstances != run.summary.runInfo.totalInstances) {
+                        throw new IOException("Inconsistent expected instance counts in " + key);
+                    }
+                    expectedInstances = run.summary.runInfo.totalInstances;
+                }
+                if (repetition.size() != expectedInstances) {
+                    throw new IOException("Incomplete instance set in " + key + ": expected "
+                            + expectedInstances + ", found " + repetition.size());
+                }
+            } else if (repetition.size() > 1) {
+                throw new IOException("Missing instance IDs in " + key);
+            } else if (repetition.get(0).summary.runInfo != null
+                    && repetition.get(0).summary.runInfo.totalInstances > 1) {
+                throw new IOException("Missing instance directories in " + key);
+            }
+            if (repetition.size() > 1) {
+                aggregateInstances(one, repetition);
+            } else {
+                RunData run = repetition.get(0);
+                one.attemptedRps = run.summary.attemptedRps;
+                one.achievedRps = run.summary.achievedThroughputRps;
+                one.errorRate = run.summary.errorRate;
+                one.p50 = run.summary.latencyMs.p50;
+                one.p95 = run.summary.latencyMs.p95;
+                one.p99 = run.summary.latencyMs.p99;
+                one.p999 = run.summary.latencyMs.p999;
+                one.max = run.summary.latencyMs.max;
+            }
+            perRun.add(one);
         }
-        
-        // If neither, just use the single run
-        if (!hasMultipleInstances && !hasMultipleRuns && !runs.isEmpty()) {
-            RunData run = runs.get(0);
-            result.achievedRps = run.summary.achievedThroughputRps;
-            result.errorRate = run.summary.errorRate;
-            result.p50 = run.summary.latencyMs.p50;
-            result.p95 = run.summary.latencyMs.p95;
-            result.p99 = run.summary.latencyMs.p99;
-            result.p999 = run.summary.latencyMs.p999;
-        }
-        
-        return result;
+        result.numRuns = perRun.size();
+        return aggregateRepetitions(result, perRun);
     }
     
     private AggregatedResult aggregateInstances(AggregatedResult result, List<RunData> runs) throws Exception {
@@ -208,17 +282,17 @@ public class AggregateCommand implements Callable<Integer> {
             totalAttemptedRps += run.summary.attemptedRps;
             totalAchievedRps += run.summary.achievedThroughputRps;
             
-            // Estimate total completed operations from throughput
-            // Assume measurement duration based on achieved RPS and completed count
-            long completed = (long) (run.summary.achievedThroughputRps * 
-                (run.summary.latencyMs.p50 > 0 ? 60 : 1)); // Rough estimate for aggregation
-            totalCompleted += completed;
-            totalErrors += (long) (completed * run.summary.errorRate);
+            if (!run.countsPresent) {
+                throw new IOException("Missing request counts in " + run.summaryPath);
+            }
+            totalCompleted = Math.addExact(totalCompleted, run.summary.totalRequests);
+            totalErrors = Math.addExact(totalErrors, run.summary.failedRequests);
         }
         
         result.attemptedRps = totalAttemptedRps;
         result.achievedRps = totalAchievedRps;
-        result.errorRate = totalCompleted > 0 ? (double) totalErrors / totalCompleted : 0.0;
+        if (totalCompleted == 0) throw new IOException("No completed operations to aggregate");
+        result.errorRate = (double) totalErrors / totalCompleted;
         
         // Merge HDR histograms for correct percentiles
         List<Path> hdrPaths = runs.stream()
@@ -226,56 +300,47 @@ public class AggregateCommand implements Callable<Integer> {
             .map(r -> r.hdrPath)
             .collect(Collectors.toList());
         
-        if (!hdrPaths.isEmpty()) {
-            try {
-                Histogram merged = HistogramAggregator.aggregateHistogramLogs(hdrPaths);
-                result.p50 = merged.getValueAtPercentile(50.0) / 1000.0;
-                result.p95 = merged.getValueAtPercentile(95.0) / 1000.0;
-                result.p99 = merged.getValueAtPercentile(99.0) / 1000.0;
-                result.p999 = merged.getValueAtPercentile(99.9) / 1000.0;
-                result.max = merged.getMaxValue() / 1000.0;
-                
-                logger.info("Merged histogram: p50={}ms, p95={}ms, p99={}ms", 
-                    String.format("%.2f", result.p50), 
-                    String.format("%.2f", result.p95), 
-                    String.format("%.2f", result.p99));
-            } catch (Exception e) {
-                logger.warn("Failed to merge histograms: {}", e.getMessage());
-                // Fall back to averaging percentiles (not correct, but better than nothing)
-                result.p50 = runs.stream().mapToDouble(r -> r.summary.latencyMs.p50).average().orElse(0);
-                result.p95 = runs.stream().mapToDouble(r -> r.summary.latencyMs.p95).average().orElse(0);
-                result.p99 = runs.stream().mapToDouble(r -> r.summary.latencyMs.p99).average().orElse(0);
-                result.p999 = runs.stream().mapToDouble(r -> r.summary.latencyMs.p999).average().orElse(0);
-            }
+        if (hdrPaths.size() != runs.size()) {
+            throw new IOException("Every instance must provide an HDR histogram");
         }
+        List<Long> expectedCounts = runs.stream()
+            .map(r -> r.summary.successfulRequests)
+            .collect(Collectors.toList());
+        Histogram merged = HistogramAggregator.aggregateHistogramLogs(hdrPaths, expectedCounts);
+        result.p50 = merged.getValueAtPercentile(50.0) / 1000.0;
+        result.p95 = merged.getValueAtPercentile(95.0) / 1000.0;
+        result.p99 = merged.getValueAtPercentile(99.0) / 1000.0;
+        result.p999 = merged.getValueAtPercentile(99.9) / 1000.0;
+        result.max = merged.getMaxValue() / 1000.0;
         
         return result;
     }
     
-    private AggregatedResult aggregateRepetitions(AggregatedResult result, List<RunData> runs) {
+    private AggregatedResult aggregateRepetitions(AggregatedResult result, List<AggregatedResult> runs) {
         logger.info("Aggregating {} repetitions", runs.size());
         
         // Compute median and IQR for each metric
         List<Double> achievedRpsList = runs.stream()
-            .map(r -> r.summary.achievedThroughputRps)
+            .map(r -> r.achievedRps)
             .collect(Collectors.toList());
         List<Double> errorRates = runs.stream()
-            .map(r -> r.summary.errorRate)
+            .map(r -> r.errorRate)
             .collect(Collectors.toList());
         List<Double> p50s = runs.stream()
-            .map(r -> r.summary.latencyMs.p50)
+            .map(r -> r.p50)
             .collect(Collectors.toList());
         List<Double> p95s = runs.stream()
-            .map(r -> r.summary.latencyMs.p95)
+            .map(r -> r.p95)
             .collect(Collectors.toList());
         List<Double> p99s = runs.stream()
-            .map(r -> r.summary.latencyMs.p99)
+            .map(r -> r.p99)
             .collect(Collectors.toList());
         List<Double> p999s = runs.stream()
-            .map(r -> r.summary.latencyMs.p999)
+            .map(r -> r.p999)
             .collect(Collectors.toList());
         
         result.achievedRps = computeMedian(achievedRpsList);
+        result.attemptedRps = computeMedian(runs.stream().map(r -> r.attemptedRps).collect(Collectors.toList()));
         result.achievedRpsIQR = computeIQR(achievedRpsList);
         
         result.errorRate = computeMedian(errorRates);
@@ -292,6 +357,7 @@ public class AggregateCommand implements Callable<Integer> {
         
         result.p999 = computeMedian(p999s);
         result.p999IQR = computeIQR(p999s);
+        result.max = computeMedian(runs.stream().map(r -> r.max).collect(Collectors.toList()));
         
         return result;
     }
@@ -328,39 +394,49 @@ public class AggregateCommand implements Callable<Integer> {
     
     private void writeSummaryCsv(List<AggregatedResult> results) throws Exception {
         Path outputPath = Paths.get(outputFile);
-        Files.createDirectories(outputPath.getParent());
+        Files.createDirectories(outputPath.toAbsolutePath().getParent());
         
         try (FileWriter writer = new FileWriter(outputPath.toFile())) {
             // Write header
             writer.write("timestamp,sut,workload,rps,num_runs,");
             writer.write("attempted_rps,achieved_rps,achieved_rps_iqr,");
             writer.write("error_rate,error_rate_iqr,");
-            writer.write("p50_ms,p50_iqr,p95_ms,p95_iqr,p99_ms,p99_iqr,p999_ms,p999_iqr,max_ms\n");
+            writer.write("p50_ms,p50_iqr,p95_ms,p95_iqr,p99_ms,p99_iqr,p999_ms,p999_iqr,max_ms,scenario\n");
             
             // Write data rows
             for (AggregatedResult result : results) {
-                writer.write(String.format("%s,%s,%s,%d,%d,",
-                    result.timestamp, result.sut, result.workload, result.rps, result.numRuns));
-                writer.write(String.format("%.2f,%.2f,%.2f,",
+                writer.write(String.format(Locale.ROOT, "%s,%s,%s,%d,%d,",
+                    csv(result.timestamp), csv(result.sut), csv(result.workload), result.rps, result.numRuns));
+                writer.write(String.format(Locale.ROOT, "%.2f,%.2f,%.2f,",
                     result.attemptedRps, result.achievedRps, result.achievedRpsIQR));
-                writer.write(String.format("%.6f,%.6f,",
+                writer.write(String.format(Locale.ROOT, "%.6f,%.6f,",
                     result.errorRate, result.errorRateIQR));
-                writer.write(String.format("%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n",
+                writer.write(String.format(Locale.ROOT, "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%s%n",
                     result.p50, result.p50IQR,
                     result.p95, result.p95IQR,
                     result.p99, result.p99IQR,
                     result.p999, result.p999IQR,
-                    result.max));
+                    result.max, result.level));
             }
+
         }
         
         logger.info("Wrote {} aggregated results to: {}", results.size(), outputPath);
+    }
+
+    private String csv(String value) {
+        if (value.indexOf(',') < 0 && value.indexOf('"') < 0
+                && value.indexOf('\n') < 0 && value.indexOf('\r') < 0) {
+            return value;
+        }
+        return "\"" + value.replace("\"", "\"\"") + "\"";
     }
     
     private static class RunData {
         Path summaryPath;
         Path hdrPath;
         SummaryWriter.SummaryData summary;
+        boolean countsPresent;
         String timestamp;
         String sut;
         String workload;
@@ -374,6 +450,7 @@ public class AggregateCommand implements Callable<Integer> {
         String timestamp;
         String sut;
         String workload;
+        String level;
         int rps;
         int numRuns;
         

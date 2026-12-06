@@ -36,8 +36,15 @@ public class HistogramAggregator {
      * @return Merged histogram
      */
     public static Histogram aggregateHistogramLogs(List<Path> hdrLogFiles) throws IOException {
+        return aggregateHistogramLogs(hdrLogFiles, null);
+    }
+
+    public static Histogram aggregateHistogramLogs(List<Path> hdrLogFiles, List<Long> expectedCounts) throws IOException {
         if (hdrLogFiles.isEmpty()) {
             throw new IllegalArgumentException("No HDR log files provided");
+        }
+        if (expectedCounts != null && expectedCounts.size() != hdrLogFiles.size()) {
+            throw new IllegalArgumentException("Expected counts must match histogram files");
         }
 
         logger.info("Aggregating {} HDR histogram log files", hdrLogFiles.size());
@@ -45,32 +52,53 @@ public class HistogramAggregator {
         Histogram aggregated = null;
         int filesProcessed = 0;
 
-        for (Path logFile : hdrLogFiles) {
-            if (!Files.exists(logFile)) {
-                logger.warn("HDR log file not found: {}", logFile);
-                continue;
+        for (int fileIndex = 0; fileIndex < hdrLogFiles.size(); fileIndex++) {
+            Path logFile = hdrLogFiles.get(fileIndex);
+            if (!Files.isRegularFile(logFile)) {
+                throw new IOException("HDR log file not found or not a regular file: " + logFile);
             }
 
+            long dataLines;
+            try (Stream<String> lines = Files.lines(logFile)) {
+                dataLines = lines.map(String::trim)
+                        .filter(line -> !line.isEmpty() && !line.startsWith("#")
+                                && !line.startsWith("\"StartTimestamp\"")
+                                && !line.startsWith("StartTimestamp"))
+                        .count();
+            }
             try (HistogramLogReader reader = new HistogramLogReader(logFile.toFile())) {
                 Histogram histogram;
+                long intervals = 0;
+                long previousCount = aggregated == null ? 0 : aggregated.getTotalCount();
                 while ((histogram = (Histogram) reader.nextIntervalHistogram()) != null) {
+                    intervals++;
                     if (aggregated == null) {
-                        // First histogram - clone it
                         aggregated = histogram.copy();
                     } else {
-                        // Add counts from this histogram
+                        if (aggregated.getLowestDiscernibleValue() != histogram.getLowestDiscernibleValue()
+                                || aggregated.getHighestTrackableValue() != histogram.getHighestTrackableValue()
+                                || aggregated.getNumberOfSignificantValueDigits() != histogram.getNumberOfSignificantValueDigits()) {
+                            throw new IOException("Incompatible HDR histogram configuration: " + logFile);
+                        }
                         aggregated.add(histogram);
                     }
                 }
+                if (intervals == 0 || intervals != dataLines) {
+                    throw new IOException("HDR log contains missing or unreadable intervals: " + logFile);
+                }
+                if (expectedCounts != null
+                        && aggregated.getTotalCount() - previousCount != expectedCounts.get(fileIndex)) {
+                    throw new IOException("Histogram sample count does not match successful requests: " + logFile);
+                }
                 filesProcessed++;
                 logger.debug("Processed HDR log: {}", logFile);
-            } catch (Exception e) {
-                logger.error("Failed to read HDR log file: {}", logFile, e);
+            } catch (RuntimeException e) {
+                throw new IOException("Failed to read HDR log file: " + logFile, e);
             }
         }
 
-        if (aggregated == null) {
-            throw new IOException("Failed to aggregate histograms - no valid data found");
+        if (aggregated == null || aggregated.getTotalCount() == 0) {
+            throw new IOException("Failed to aggregate histograms - no latency samples found");
         }
 
         logger.info("Successfully aggregated {} histogram log files", filesProcessed);

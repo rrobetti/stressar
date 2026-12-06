@@ -10,6 +10,8 @@
 - [ ] Connect dynamic updates to authenticated agents, synchronized distributed execution and recorded timelines.
 - [x] Add bounded SSH connectivity checks using controller-local keys and existing known hosts.
 - [x] Add machine labels and groups, preserving existing records and older API updates.
+- [x] Merge replica histograms in the CLI aggregation path, reject incomplete inputs, and summarize repetitions separately.
+- [ ] Correct legacy Ansible report percentile averaging and address metrics recorder concurrency and phase-boundary attribution.
 - [ ] Machine SSH credential storage, password authentication, permission discovery and reservations.
 - [ ] Complete detailed security, data model, API and execution design as each phase is implemented.
 - [ ] Phase 1: Java 21 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.

@@ -533,12 +533,28 @@ totalAchievedRps = sum(instance[i].achievedRps for i in 0..N-1)
 overallErrorRate = sum(instance[i].failedRequests) / sum(instance[i].totalRequests)
 ```
 
-#### Latency Percentiles (Weighted Average)
-```
-p95 = sum(instance[i].p95 * instance[i].totalRequests) / sum(instance[i].totalRequests)
-```
+#### Latency Percentiles
 
-**Note:** For precise percentile aggregation, merge HDR histograms instead.
+Percentiles cannot be combined by averaging, even with request-count weights.
+Merge compatible HDR histograms and calculate percentiles from the merged
+distribution. The `aggregate` CLI command does this for replica directories; it
+requires every expected replica, exact request counts and compatible `hdr.hlog`
+files, and fails rather than falling back to averaged percentiles. It checks
+that each replica's sample count matches its successful-request count. Summing
+replica throughput assumes comparable, overlapping measurement windows; the CLI
+does not currently verify synchronization or phase alignment.
+
+The command groups `rps_N` and `overload_N` separately and appends a `scenario`
+column (`rps` or `overload`) to its CSV. It first merges replicas within each
+repetition, then reports the median and IQR of each per-repetition statistic.
+These medians are descriptive statistics across repetitions, not percentiles
+of a combined distribution. Single-instance legacy summaries may be processed
+without histogram merging, but incomplete or malformed metrics are rejected.
+
+The separate legacy `ansible/scripts/generate_report.sh` still reports mean
+replica percentiles; those figures are not aggregate latency percentiles and
+should not be used as such. Phase-boundary attribution and recorder concurrency
+also require further work before measurements can be treated as fully reliable.
 
 ---
 
@@ -808,13 +824,8 @@ print(f"PGBOUNCER:     {pgbouncer['latencyMs']['p95']:.2f} ms")
 ### Aggregating Multi-Instance Results
 
 ```bash
-# Use the aggregate command
-bench aggregate \
-  --input results/raw/2024-02-18_143022/HIKARI_DISCIPLINED/W2_MIXED/ \
-  --output results/aggregated/2024-02-18_143022/HIKARI_DISCIPLINED/W2_MIXED/
-
-# View aggregated summary
-jq '.' results/aggregated/*/aggregated_summary.json
+# Aggregate the expected timestamp/SUT/workload/level directory hierarchy.
+bench aggregate --input-dir results/raw --output-file results/summary_aggregated.csv
 ```
 
 ### Analyzing Sweep Results
