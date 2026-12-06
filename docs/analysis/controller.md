@@ -22,8 +22,8 @@ single administrator and is not yet a multi-user authorization system.
 The H2 database defaults to `~/.stressar/controller`; make that directory
 accessible only to the controller account and back it up while the server is
 stopped. Use Spring's `spring.datasource.url` configuration to relocate it.
-Only machine name, host, port and SSH username are stored. No credential entry,
-SSH connection, discovery, reservation or provisioning is implemented.
+Only machine name, host, port and SSH username are stored. Credential entry,
+discovery, reservation and provisioning are not implemented.
 
 The UI supports creation, editing, cloning and removal of machine definitions.
 The same functionality is exposed via authenticated `GET` and `POST`
@@ -34,6 +34,20 @@ modifying requests. These are management credentials and must only be sent over
 a trusted, encrypted connection. Unknown JSON fields are rejected, including
 password fields. The controller does not yet implement credential storage or
 export and must not be used to store secrets in machine names.
+
+The **Test SSH** action and `POST /api/machines/{id}/connectivity` run a bounded
+OpenSSH check using the controller account's default SSH keys or agent. OpenSSH
+must be installed and the host key must already be trusted in that account's
+`~/.ssh/known_hosts` (including `[host]:port` for nonstandard ports). Verify host
+keys out of band before adding them. The controller does not add or replace
+host keys. It ignores SSH configuration files, disables interactive/password
+authentication, forwarding and system-wide known hosts, and runs only
+`/bin/true` remotely. Checks have a 15-second deadline and at most four run
+concurrently. Failure reports deliberately do not expose raw SSH output; check
+the network, known host key and controller identity on failure. A successful
+check does not verify sudo, availability reservations or provisioning.
+The controller logs the actor, machine ID and outcome; a durable audit facility
+is not yet implemented. Check targets carefully before initiating a connection.
 
 The test plans page supports editing workload group weights and ordering warmup
 and load steps, plus importing and exporting the restricted version 1 format.

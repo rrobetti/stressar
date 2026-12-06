@@ -11,8 +11,9 @@
   <button id="logout" class="btn btn-outline-secondary float-end" type="button">Sign out</button>
   <h1>Machine inventory</h1>
   <nav class="mb-3"><a href="/plans.html">Test plans</a></nav>
-  <p class="text-body-secondary">Register existing machines. SSH access, credentials, discovery and provisioning are not yet supported.</p>
+  <p class="text-body-secondary">Register existing machines and test SSH using the controller's configured keys and known hosts. Credential storage, discovery and provisioning are not yet supported.</p>
   <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <div id="notice" class="alert alert-success d-none" role="status"></div>
   <form id="machine-form" class="row g-3 mb-4">
     <div class="col-md-3"><label for="name" class="form-label">Name</label><input id="name" class="form-control" maxlength="120" required></div>
     <div class="col-md-3"><label for="host" class="form-label">Host or IP address</label><input id="host" class="form-control" maxlength="253" required></div>

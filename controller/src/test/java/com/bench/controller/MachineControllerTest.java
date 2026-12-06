@@ -6,6 +6,9 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -25,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class MachineControllerTest {
     @Autowired MockMvc mvc;
+    @MockitoBean SshConnectivityTester ssh;
 
     @Test
     void authenticatesAndRequiresCsrfForMutations() throws Exception {
@@ -42,6 +46,11 @@ class MachineControllerTest {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("node"))
                 .andReturn().getResponse().getContentAsString();
         String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+        mvc.perform(post("/api/machines/" + id + "/connectivity")
+                        .with(httpBasic("admin", "test-password-123")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONNECTED"));
+        org.mockito.Mockito.verify(ssh).test(org.mockito.ArgumentMatchers.argThat(machineValue ->
+                machineValue.id().equals(UUID.fromString(id))));
         mvc.perform(get("/api/machines").with(httpBasic("admin", "test-password-123")))
                 .andExpect(status().isOk()).andExpect(content().string(containsString(id)));
         mvc.perform(put("/api/machines/" + id).with(httpBasic("admin", "test-password-123"))

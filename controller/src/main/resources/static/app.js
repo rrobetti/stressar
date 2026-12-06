@@ -23,6 +23,15 @@ $(function () {
                     row.append($('<td>').text(value));
                 });
                 const actions = $('<td>');
+                $('<button type="button" class="btn btn-sm btn-outline-success me-1">Test SSH</button>').on('click', function () {
+                    const button = $(this).prop('disabled', true);
+                    error.addClass('d-none');
+                    $('#notice').addClass('d-none');
+                    $.ajax({url: '/api/machines/' + machine.id + '/connectivity', method: 'POST',
+                        headers: {[csrf.headerName]: csrf.token}})
+                        .done(function () { $('#notice').text('SSH connection succeeded for ' + machine.name).removeClass('d-none'); })
+                        .fail(showError).always(function () { button.prop('disabled', false); });
+                }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-primary me-1">Edit</button>').on('click', function () {
                     editing = machine.id;
                     $('#name').val(machine.name);
