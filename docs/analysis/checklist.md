@@ -22,6 +22,7 @@
 - [x] Make individual collector snapshots and interval snapshot/reset atomic; export the histogram captured with the final summary.
 - [x] Derive each timeseries row's counters, rates and latency percentiles from the same interval snapshot, including the first row.
 - [x] Attribute built-in workload metrics to the phase at operation start or true open-loop dispatch, including queued and in-flight warmup work.
+- [x] Attribute open-loop dispatch diagnostics to the selected phase; retain shutdown loss counts across phases.
 - [ ] Address phase-boundary attribution and synchronization between cumulative and interval collectors.
 - [x] Add persistent manual, per-inventory-record reservations with exclusive acquisition and stale-release protection.
 - [ ] Machine SSH credential storage, password authentication, broader permission discovery and execution-managed reservations.

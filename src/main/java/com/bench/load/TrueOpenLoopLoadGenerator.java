@@ -54,13 +54,7 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
     private Thread dispatcherThread;
     
     // Metrics for open-loop correctness
-    private final AtomicLong schedulingDelaysNanos = new AtomicLong(0);
-    private final AtomicLong missedOpportunities = new AtomicLong(0);
-    private final AtomicLong attemptedOps = new AtomicLong(0);
-    private final AtomicLong rejectedOps = new AtomicLong(0);
     private final AtomicLong cancelledQueuedOps = new AtomicLong(0);
-    private final AtomicLong workerQueueDelayNanos = new AtomicLong(0);
-    private final AtomicLong startedOps = new AtomicLong(0);
     private final AtomicLong incompleteActiveOps = new AtomicLong(0);
     
     /**
@@ -214,14 +208,16 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
                 continue;
             }
 
+            MetricsEpoch phase = currentMetrics();
+            DispatchMetrics diagnostics = phase.dispatch;
             if (nowNanos > nextSendTimeNanos) {
                 long delayNanos = nowNanos - nextSendTimeNanos;
-                schedulingDelaysNanos.addAndGet(delayNanos);
+                diagnostics.schedulingDelaysNanos.addAndGet(delayNanos);
                 
                 // If we're more than one interval late, we've missed opportunities
                 long missedIntervals = delayNanos / intervalNanos;
                 if (missedIntervals > 0) {
-                    missedOpportunities.addAndGet(missedIntervals);
+                    diagnostics.missedOpportunities.addAndGet(missedIntervals);
                     logger.debug("Missed {} operation opportunities (system overloaded)", missedIntervals);
                 }
                 
@@ -234,29 +230,29 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
                 nextSendTimeNanos += intervalNanos;
             }
 
-            submitOperationToPool();
+            submitOperationToPool(phase);
         }
         
         logger.info("Dispatcher stopped. Total attempted ops: {}, missed opportunities: {}, rejected ops: {}, " +
                    "total scheduling delay: {} ms",
-                   attemptedOps.get(), missedOpportunities.get(), rejectedOps.get(),
-                   schedulingDelaysNanos.get() / 1_000_000);
+                   getAttemptedOps(), getMissedOpportunities(), getRejectedOps(),
+                   getSchedulingDelaysNanos() / 1_000_000);
     }
 
-    private void submitOperationToPool() {
+    private void submitOperationToPool(MetricsEpoch phase) {
         // Submit operation to worker pool (if not stopping)
         if (!stopping.get()) {
-            MetricsEpoch phase = currentMetrics();
-            attemptedOps.incrementAndGet();
+            DispatchMetrics diagnostics = phase.dispatch;
+            diagnostics.attemptedOps.incrementAndGet();
             long enqueuedAt = System.nanoTime();
             try {
                 workers.execute(() -> {
-                    workerQueueDelayNanos.addAndGet(System.nanoTime() - enqueuedAt);
-                    startedOps.incrementAndGet();
+                    diagnostics.workerQueueDelayNanos.addAndGet(System.nanoTime() - enqueuedAt);
+                    diagnostics.startedOps.incrementAndGet();
                     executeScheduledWorkload(phase);
                 });
             } catch (RejectedExecutionException e) {
-                long count = rejectedOps.incrementAndGet();
+                long count = diagnostics.rejectedOps.incrementAndGet();
                 if (count == 1) {
                     logger.warn("Open-loop worker queue is full; rejected operations will be reported in the summary");
                 }
@@ -302,17 +298,18 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
     }
     
     /**
-     * Reset the open-loop diagnostic counters at the warmup boundary. Queued and
-     * in-flight warmup operations can still update these counters after the reset.
+     * Reset current diagnostic counters for legacy callers. Queued and in-flight
+     * operations can still update them after the reset.
      */
     public void resetAtWarmupEnd() {
-        attemptedOps.set(0);
-        missedOpportunities.set(0);
-        schedulingDelaysNanos.set(0);
-        rejectedOps.set(0);
+        DispatchMetrics diagnostics = currentMetrics().dispatch;
+        diagnostics.attemptedOps.set(0);
+        diagnostics.missedOpportunities.set(0);
+        diagnostics.schedulingDelaysNanos.set(0);
+        diagnostics.rejectedOps.set(0);
         cancelledQueuedOps.set(0);
-        workerQueueDelayNanos.set(0);
-        startedOps.set(0);
+        diagnostics.workerQueueDelayNanos.set(0);
+        diagnostics.startedOps.set(0);
         incompleteActiveOps.set(0);
     }
 
@@ -320,18 +317,18 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
      * Get total attempted operations.
      */
     public long getAttemptedOps() {
-        return attemptedOps.get();
+        return currentMetrics().dispatch.attemptedOps.get();
     }
     
     /**
      * Get total missed opportunities (when system fell behind).
      */
     public long getMissedOpportunities() {
-        return missedOpportunities.get();
+        return currentMetrics().dispatch.missedOpportunities.get();
     }
 
     public long getRejectedOps() {
-        return rejectedOps.get();
+        return currentMetrics().dispatch.rejectedOps.get();
     }
 
     public long getCancelledQueuedOps() {
@@ -388,11 +385,11 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
     }
 
     public long getWorkerQueueDelayNanos() {
-        return workerQueueDelayNanos.get();
+        return currentMetrics().dispatch.workerQueueDelayNanos.get();
     }
 
     public long getStartedOps() {
-        return startedOps.get();
+        return currentMetrics().dispatch.startedOps.get();
     }
 
     public long getIncompleteActiveOps() {
@@ -403,6 +400,6 @@ public class TrueOpenLoopLoadGenerator extends LoadGenerator {
      * Get total scheduling delay in nanoseconds.
      */
     public long getSchedulingDelaysNanos() {
-        return schedulingDelaysNanos.get();
+        return currentMetrics().dispatch.schedulingDelaysNanos.get();
     }
 }

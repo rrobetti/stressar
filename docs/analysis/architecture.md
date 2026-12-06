@@ -27,9 +27,9 @@ networking assumptions do not establish security for a management plane.
   has a local, version-checked rate update that preserves its worker pool, but
   it is not connected to the CLI, controller or a remote control protocol.
   Built-in generators retain the selected collectors for queued and in-flight
-  work across the boundary, but open-loop diagnostic counters still reset
-  independently and are not phase-exact. A distributed engine will need
-  coordinated phase identity across agents.
+  work across the boundary, as do open-loop dispatch diagnostics. Forced
+  shutdown loss counters deliberately cover all phases. A distributed engine
+  will need coordinated phase identity across agents.
 * `TrueOpenLoopLoadGenerator` uses absolute scheduling and records missed slots.
   It now bounds its worker queue by default and exposes queue rejections,
   forced cancellations and aggregate worker wait separately from dispatcher

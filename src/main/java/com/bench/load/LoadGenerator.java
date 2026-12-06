@@ -41,11 +41,21 @@ public abstract class LoadGenerator {
     static final class MetricsEpoch {
         final MetricsCollector cumulative;
         final MetricsCollector interval;
+        final DispatchMetrics dispatch = new DispatchMetrics();
 
         MetricsEpoch(MetricsCollector cumulative, MetricsCollector interval) {
             this.cumulative = cumulative;
             this.interval = interval;
         }
+    }
+
+    static final class DispatchMetrics {
+        final AtomicLong schedulingDelaysNanos = new AtomicLong();
+        final AtomicLong missedOpportunities = new AtomicLong();
+        final AtomicLong attemptedOps = new AtomicLong();
+        final AtomicLong rejectedOps = new AtomicLong();
+        final AtomicLong workerQueueDelayNanos = new AtomicLong();
+        final AtomicLong startedOps = new AtomicLong();
     }
 
     final MetricsEpoch currentMetrics() {

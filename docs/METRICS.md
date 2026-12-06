@@ -297,8 +297,8 @@ These fields appear in `summary.json > runInfo` when `openLoop: true`.
 | `openLoopAttemptedOps` | Total send-slots the dispatcher processed, including queue rejections. |
 | `openLoopMissedOpportunities` | Send-slots skipped because `System.nanoTime()` was already past the scheduled send time by more than one interval. A non-zero value means the system is over capacity. |
 | `openLoopRejectedOps` | Dispatch attempts rejected because the worker queue was full; distinct from database errors and missed scheduling opportunities. |
-| `openLoopCancelledQueuedOps` | Queued operations discarded when the shutdown drain timeout expired. |
-| `openLoopIncompleteActiveOps` | Approximate active worker count after forced shutdown and an additional one-second wait. A nonzero value means the final measurement is incomplete and may still change. |
+| `openLoopCancelledQueuedOps` | Queued operations discarded when the shutdown drain timeout expired, including warmup operations. |
+| `openLoopIncompleteActiveOps` | Approximate active worker count across phases after forced shutdown and an additional one-second wait. A nonzero value means work remains active and the final measurement may be incomplete or still change. |
 | `openLoopQueueCapacity` | Maximum pending operations, or -1 in explicitly selected legacy unbounded mode. |
 | `openLoopStartedOps` | Operations that began execution on a worker. |
 | `openLoopWorkerQueueDelayMs` | Sum of submission-to-worker-start delays for started operations, including thread startup overhead. |
@@ -311,11 +311,13 @@ measurement.
 
 Source: `TrueOpenLoopLoadGenerator.java`.
 
-Open-loop diagnostic counters reset independently at the warmup boundary, but
-queued and in-flight operations are not drained there. A warmup operation can
-therefore contribute to post-reset worker starts, queue delay, cancellation or
-incomplete counts; a dispatch can also race the reset. These diagnostic counters
-do not yet have the operation-level phase attribution used by workload metrics.
+Dispatch attempts, scheduling delays, missed opportunities, rejections, worker
+starts and queue delays are attributed to the phase selected at dispatch.
+Shutdown cancellation and incomplete-active counts cover **all** phases so
+that lingering warmup work is not hidden; they must not be interpreted as
+measurement-only counts. The legacy `resetAtWarmupEnd()` method resets
+diagnostic counters in place and cannot isolate queued or in-flight work;
+the benchmark runner instead switches phases without calling it.
 
 The open-loop generator also exposes a version-checked local Java rate-update
 method. The dispatcher applies it on a subsequent iteration without restarting

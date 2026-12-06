@@ -109,6 +109,7 @@ public class PhaseMetricsTest {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
             while (generator.getPendingOps() == 0 && System.nanoTime() < deadline) Thread.sleep(2);
             assertEquals(1, generator.getPendingOps());
+            LoadGenerator.MetricsEpoch warmupPhase = generator.currentMetrics();
             generator.beginMeasurement();
             stopper = stopAsync(generator, stopError);
             awaitStopping(generator);
@@ -127,10 +128,59 @@ public class PhaseMetricsTest {
             assertEquals(measured.getAttemptedRequests(), measured.getCompletedRequests());
             MetricsSnapshot interval = generator.currentMetrics().interval.getSnapshotAndReset();
             assertCounts(interval, measured.getAttemptedRequests(), measured.getCompletedRequests(), 0);
+            assertEquals(warmupResult.getAttemptedRequests(), warmupPhase.dispatch.startedOps.get());
+            assertTrue(warmupPhase.dispatch.workerQueueDelayNanos.get() > 0);
+            assertEquals(measured.getAttemptedRequests(), generator.getStartedOps());
+            assertEquals(measured.getAttemptedRequests() + generator.getRejectedOps(),
+                    generator.getAttemptedOps());
             assertEquals(calls.get(), hookCalls.get());
         } finally {
             release.countDown();
             if (stopper != null) stopper.join(3000);
+            generator.stop();
+        }
+    }
+
+    @Test
+    public void shutdownReportsWarmupWorkStillActiveAndCancelled() throws Exception {
+        CountDownLatch firstStarted = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Workload workload = new Workload(null, 42, 1, 1, false, 1) {
+            @Override
+            public void execute() {
+                firstStarted.countDown();
+                boolean interrupted = false;
+                while (true) {
+                    try {
+                        release.await();
+                        break;
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+                if (interrupted) Thread.currentThread().interrupt();
+            }
+
+            @Override
+            public String getName() {
+                return "warmup-shutdown-test";
+            }
+        };
+        TrueOpenLoopLoadGenerator generator = new TrueOpenLoopLoadGenerator(
+                workload, new MetricsCollector(), new MetricsCollector(), 1000, 1, 10, 1);
+        try {
+            generator.start();
+            assertTrue(firstStarted.await(2, TimeUnit.SECONDS));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (generator.getPendingOps() == 0 && System.nanoTime() < deadline) Thread.sleep(2);
+            assertEquals(1, generator.getPendingOps());
+            generator.beginMeasurement();
+            generator.stop();
+            assertEquals(1, generator.getCancelledQueuedOps());
+            assertEquals(1, generator.getIncompleteActiveOps());
+            assertEquals(0, generator.getStartedOps());
+        } finally {
+            release.countDown();
             generator.stop();
         }
     }

@@ -127,9 +127,6 @@ public class BenchmarkRunner {
                         // Keep warmup operations attached to their original collectors.
                         synchronized (phaseLock) {
                             loadGen.beginMeasurement();
-                            if (trueOpenLoop != null) {
-                                trueOpenLoop.resetAtWarmupEnd();
-                            }
                         }
                         logger.info("Warmup complete, measurement started");
                     } else {
