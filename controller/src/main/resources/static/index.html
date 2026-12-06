@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STRESSAR machine inventory</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body>
+<main class="container py-4">
+  <button id="logout" class="btn btn-outline-secondary float-end" type="button">Sign out</button>
+  <h1>Machine inventory</h1>
+  <p class="text-body-secondary">Register existing machines. SSH access, credentials, discovery and provisioning are not yet supported.</p>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <form id="machine-form" class="row g-3 mb-4">
+    <div class="col-md-3"><label for="name" class="form-label">Name</label><input id="name" class="form-control" maxlength="120" required></div>
+    <div class="col-md-3"><label for="host" class="form-label">Host or IP address</label><input id="host" class="form-control" maxlength="253" required></div>
+    <div class="col-md-2"><label for="port" class="form-label">SSH port</label><input id="port" class="form-control" type="number" min="1" max="65535" value="22" required></div>
+    <div class="col-md-2"><label for="username" class="form-label">SSH username</label><input id="username" class="form-control" maxlength="64" required></div>
+    <div class="col-md-2 d-flex align-items-end"><button class="btn btn-primary" type="submit">Save machine</button></div>
+  </form>
+  <button id="cancel" class="btn btn-outline-secondary btn-sm mb-3 d-none" type="button">Cancel edit</button>
+  <div class="table-responsive">
+    <table class="table table-striped">
+      <thead><tr><th>Name</th><th>Host</th><th>SSH port</th><th>Username</th><th>Actions</th></tr></thead>
+      <tbody id="machines"></tbody>
+    </table>
+  </div>
+</main>
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+$(function () {
+    let csrf;
+    let editing = null;
+    const error = $('#error');
+
+    function showError(xhr) {
+        const detail = xhr.responseJSON && xhr.responseJSON.error;
+        error.text(detail || ('Request failed (' + xhr.status + '). Check the machine details and try again.')).removeClass('d-none');
+    }
+
+    function resetForm() {
+        editing = null;
+        $('#machine-form')[0].reset();
+        $('#cancel').addClass('d-none');
+    }
+
+    function loadMachines() {
+        $.getJSON('/api/machines').done(function (machines) {
+            const table = $('#machines').empty();
+            machines.forEach(function (machine) {
+                const row = $('<tr>');
+                [machine.name, machine.host, machine.sshPort, machine.sshUsername].forEach(function (value) {
+                    row.append($('<td>').text(value));
+                });
+                const actions = $('<td>');
+                $('<button type="button" class="btn btn-sm btn-outline-primary me-1">Edit</button>').on('click', function () {
+                    editing = machine.id;
+                    $('#name').val(machine.name);
+                    $('#host').val(machine.host);
+                    $('#port').val(machine.sshPort);
+                    $('#username').val(machine.sshUsername);
+                    $('#cancel').removeClass('d-none');
+                }).appendTo(actions);
+                $('<button type="button" class="btn btn-sm btn-outline-secondary me-1">Clone</button>').on('click', function () {
+                    editing = null;
+                    $('#name').val(machine.name + ' copy');
+                    $('#host').val(machine.host);
+                    $('#port').val(machine.sshPort);
+                    $('#username').val(machine.sshUsername);
+                    $('#cancel').removeClass('d-none');
+                }).appendTo(actions);
+                $('<button type="button" class="btn btn-sm btn-outline-danger">Remove</button>').on('click', function () {
+                    if (!window.confirm('Remove this machine definition?')) return;
+                    $.ajax({url: '/api/machines/' + machine.id, method: 'DELETE', headers: {[csrf.headerName]: csrf.token}})
+                        .done(loadMachines).fail(showError);
+                }).appendTo(actions);
+                row.append(actions).appendTo(table);
+            });
+        }).fail(showError);
+    }
+
+    $('#cancel').on('click', resetForm);
+    $('#logout').on('click', function () {
+        $.ajax({url: '/logout', method: 'POST', headers: {[csrf.headerName]: csrf.token}})
+            .done(function () { window.location.assign('/login?logout'); }).fail(showError);
+    });
+    $('#machine-form').on('submit', function (event) {
+        event.preventDefault();
+        error.addClass('d-none');
+        const machine = {name: $('#name').val(), host: $('#host').val(),
+            sshPort: Number($('#port').val()), sshUsername: $('#username').val()};
+        $.ajax({
+            url: '/api/machines' + (editing ? '/' + editing : ''),
+            method: editing ? 'PUT' : 'POST',
+            headers: {[csrf.headerName]: csrf.token},
+            contentType: 'application/json',
+            data: JSON.stringify(machine)
+        }).done(function () { resetForm(); loadMachines(); }).fail(showError);
+    });
+    $.getJSON('/api/csrf').done(function (token) { csrf = token; loadMachines(); }).fail(showError);
+});

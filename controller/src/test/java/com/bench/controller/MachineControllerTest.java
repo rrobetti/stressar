@@ -1,0 +1,65 @@
+package com.bench.controller;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+
+@SpringBootTest(properties = {
+        "stressar.admin.password=test-password-123",
+        "spring.datasource.url=jdbc:h2:mem:machines;DB_CLOSE_DELAY=-1"
+})
+@AutoConfigureMockMvc
+class MachineControllerTest {
+    @Autowired MockMvc mvc;
+
+    @Test
+    void authenticatesAndRequiresCsrfForMutations() throws Exception {
+        mvc.perform(get("/api/machines")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/machines").with(httpBasic("admin", "incorrect"))).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/machines").with(httpBasic("admin", "test-password-123"))
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void validatesAndStoresMachineWithoutAcceptingSecrets() throws Exception {
+        String machine = "{\"name\":\"node\",\"host\":\"127.0.0.1\",\"sshPort\":22,\"sshUsername\":\"bench\"}";
+        String response = mvc.perform(post("/api/machines").with(httpBasic("admin", "test-password-123"))
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(machine))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("node"))
+                .andReturn().getResponse().getContentAsString();
+        String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+        mvc.perform(get("/api/machines").with(httpBasic("admin", "test-password-123")))
+                .andExpect(status().isOk()).andExpect(content().string(containsString(id)));
+        mvc.perform(put("/api/machines/" + id).with(httpBasic("admin", "test-password-123"))
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(machine.replace("\"node\"", "\"renamed\"")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("renamed"));
+        mvc.perform(get("/api/machines").with(httpBasic("admin", "test-password-123")))
+                .andExpect(content().string(containsString("renamed")));
+        mvc.perform(post("/api/machines").with(httpBasic("admin", "test-password-123")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(machine.replace("\"name\"", "\"password\":\"secret\",\"name\"")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("Invalid JSON or unsupported field"));
+        mvc.perform(post("/api/machines").with(httpBasic("admin", "test-password-123")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(machine.replace("127.0.0.1", "host;cmd")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error", containsString("host")));
+        mvc.perform(delete("/api/machines/" + id).with(httpBasic("admin", "test-password-123")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete("/api/machines/" + id).with(httpBasic("admin", "test-password-123")).with(csrf()))
+                .andExpect(status().isNotFound());
+    }
+}

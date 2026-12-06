@@ -100,6 +100,7 @@ build/install/stressar/bin/bench run \
 Comprehensive documentation is available in the `docs/` directory:
 
 - **[Portable plans](docs/analysis/portable-plans.md)** - Validate and convert the initial JSON/YAML test plan subset. Plan execution is not yet supported.
+- **[Controller foundation](docs/analysis/controller.md)** - Start the authenticated local controller and manage basic machine definitions.
 - **[Orchestration analysis](docs/analysis/architecture.md)** - Proposed architecture and [implementation checklist](docs/analysis/checklist.md).
 - **[DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)** - Single control-node deployment guide (pre-provisioned machines, SSH-based setup, OJP 0.5.1-beta)
 
@@ -179,7 +180,7 @@ The `examples/` directory contains ready-to-use configuration files:
 
 ## Requirements
 
-- [Java 11 or later](docs/install/JAVA.md)
+- Java 21 is required to build the complete project and run the controller; the existing benchmark CLI targets Java 11.
 - [PostgreSQL 12+](docs/install/POSTGRESQL.md) (tested with 14, 15, 16)
 - [Gradle 7+](docs/install/GRADLE.md) (included via `./gradlew`)
 
