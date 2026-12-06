@@ -14,6 +14,7 @@
 - [x] Validate a JDBC update count and roll back the CLI SQL transaction on mismatch.
 - [x] Validate a SQL result-set row count and roll back the CLI SQL transaction on mismatch.
 - [x] Execute explicitly approved weighted SQL transaction groups through the CLI with seeded selection.
+- [x] Capture per-group CLI SQL mix counts and successful latency histograms by measurement phase.
 - [ ] Connect dynamic updates to authenticated agents, synchronized distributed execution and recorded timelines.
 - [x] Add bounded SSH connectivity checks using controller-local keys and existing known hosts.
 - [x] Add basic Linux discovery over the same bounded SSH path and persist its latest result per machine.

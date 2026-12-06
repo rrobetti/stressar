@@ -1,6 +1,7 @@
 package com.bench.load;
 
 import com.bench.metrics.MetricsCollector;
+import com.bench.workloads.GroupedWorkload;
 import com.bench.workloads.Workload;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +43,7 @@ public abstract class LoadGenerator {
         final MetricsCollector cumulative;
         final MetricsCollector interval;
         final DispatchMetrics dispatch = new DispatchMetrics();
+        final ConcurrentHashMap<String, MetricsCollector> groups = new ConcurrentHashMap<>();
 
         MetricsEpoch(MetricsCollector cumulative, MetricsCollector interval) {
             this.cumulative = cumulative;
@@ -100,12 +102,22 @@ public abstract class LoadGenerator {
         metrics.recordAttempt();
         intervalMetrics.recordAttempt();
         long startNanos = System.nanoTime();
+        MetricsCollector[] group = workload instanceof GroupedWorkload ? new MetricsCollector[1] : null;
         
         try {
-            workload.execute();
+            if (group != null) {
+                ((GroupedWorkload) workload).execute(name -> {
+                    if (name == null || group[0] != null) throw new IllegalStateException("Invalid workload group selection");
+                    group[0] = phase.groups.computeIfAbsent(name, ignored -> new MetricsCollector());
+                    group[0].recordAttempt();
+                });
+            } else {
+                workload.execute();
+            }
             long latencyNanos = System.nanoTime() - startNanos;
             metrics.recordSuccess(latencyNanos);
             intervalMetrics.recordSuccess(latencyNanos);
+            if (group != null && group[0] != null) group[0].recordSuccess(latencyNanos);
             
         } catch (Exception e) {
             long latencyNanos = System.nanoTime() - startNanos;
@@ -118,6 +130,7 @@ public abstract class LoadGenerator {
 
             metrics.recordError(errorType, errorMessage, latencyNanos);
             intervalMetrics.recordError(errorType, errorMessage, latencyNanos);
+            if (group != null && group[0] != null) group[0].recordError(errorType, null, latencyNanos);
 
             long n = errorWarnCounts.computeIfAbsent(errorType, ignored -> new AtomicLong(0))
                 .incrementAndGet();

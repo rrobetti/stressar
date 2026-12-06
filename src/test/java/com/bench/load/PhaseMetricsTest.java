@@ -2,6 +2,7 @@ package com.bench.load;
 
 import com.bench.metrics.MetricsCollector;
 import com.bench.metrics.MetricsSnapshot;
+import com.bench.workloads.GroupedWorkload;
 import com.bench.workloads.Workload;
 import org.junit.Test;
 
@@ -10,6 +11,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -23,7 +25,15 @@ public class PhaseMetricsTest {
         CountDownLatch secondStarted = new CountDownLatch(1);
         CountDownLatch releaseSecond = new CountDownLatch(1);
         AtomicInteger calls = new AtomicInteger();
-        Workload workload = new Workload(null, 42, 1, 1, false, 1) {
+        class GroupedPhaseWorkload extends Workload implements GroupedWorkload {
+            GroupedPhaseWorkload() { super(null, 42, 1, 1, false, 1); }
+
+            @Override
+            public void execute(Consumer<String> selection) throws SQLException {
+                selection.accept("read");
+                execute();
+            }
+
             @Override
             public void execute() throws SQLException {
                 if (calls.incrementAndGet() == 1) {
@@ -39,7 +49,8 @@ public class PhaseMetricsTest {
             public String getName() {
                 return "phase-test";
             }
-        };
+        }
+        Workload workload = new GroupedPhaseWorkload();
         MetricsCollector warmup = new MetricsCollector();
         MetricsCollector warmupInterval = new MetricsCollector();
         ClosedLoopLoadGenerator generator = new ClosedLoopLoadGenerator(workload, warmup, warmupInterval, 1);
@@ -48,6 +59,7 @@ public class PhaseMetricsTest {
         try {
             generator.start();
             assertTrue(firstStarted.await(2, TimeUnit.SECONDS));
+            LoadGenerator.MetricsEpoch warmupPhase = generator.currentMetrics();
             generator.beginMeasurement();
             releaseFirst.countDown();
             assertTrue(secondStarted.await(2, TimeUnit.SECONDS));
@@ -61,6 +73,8 @@ public class PhaseMetricsTest {
             assertCounts(warmupInterval.getSnapshot(), 1, 0, 1);
             assertCounts(generator.currentMetrics().cumulative.getSnapshot(), 1, 1, 0);
             assertCounts(generator.currentMetrics().interval.getSnapshotAndReset(), 1, 1, 0);
+            assertCounts(warmupPhase.groups.get("read").getSnapshot(), 1, 0, 1);
+            assertCounts(generator.currentMetrics().groups.get("read").getSnapshot(), 1, 1, 0);
             assertEquals(1, generator.currentMetrics().cumulative.getSnapshot().copyLatencyHistogram().getTotalCount());
         } finally {
             releaseFirst.countDown();
@@ -76,7 +90,15 @@ public class PhaseMetricsTest {
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger calls = new AtomicInteger();
         AtomicInteger hookCalls = new AtomicInteger();
-        Workload workload = new Workload(null, 42, 1, 1, false, 1) {
+        class GroupedQueueWorkload extends Workload implements GroupedWorkload {
+            GroupedQueueWorkload() { super(null, 42, 1, 1, false, 1); }
+
+            @Override
+            public void execute(Consumer<String> selection) throws SQLException {
+                selection.accept("read");
+                execute();
+            }
+
             @Override
             public void execute() throws SQLException {
                 if (calls.incrementAndGet() == 1) {
@@ -90,7 +112,8 @@ public class PhaseMetricsTest {
             public String getName() {
                 return "queue-phase-test";
             }
-        };
+        }
+        Workload workload = new GroupedQueueWorkload();
         MetricsCollector warmup = new MetricsCollector();
         MetricsCollector warmupInterval = new MetricsCollector();
         TrueOpenLoopLoadGenerator generator = new TrueOpenLoopLoadGenerator(
@@ -128,6 +151,12 @@ public class PhaseMetricsTest {
             assertEquals(measured.getAttemptedRequests(), measured.getCompletedRequests());
             MetricsSnapshot interval = generator.currentMetrics().interval.getSnapshotAndReset();
             assertCounts(interval, measured.getAttemptedRequests(), measured.getCompletedRequests(), 0);
+            assertCounts(warmupPhase.groups.get("read").getSnapshot(), warmupResult.getAttemptedRequests(),
+                    warmupResult.getCompletedRequests(), 1);
+            MetricsCollector measuredGroup = generator.currentMetrics().groups.get("read");
+            if (measuredGroup != null)
+                assertCounts(measuredGroup.getSnapshot(), measured.getAttemptedRequests(), measured.getCompletedRequests(), 0);
+            else assertEquals(0, measured.getAttemptedRequests());
             assertEquals(warmupResult.getAttemptedRequests(), warmupPhase.dispatch.startedOps.get());
             assertTrue(warmupPhase.dispatch.workerQueueDelayNanos.get() > 0);
             assertEquals(measured.getAttemptedRequests(), generator.getStartedOps());

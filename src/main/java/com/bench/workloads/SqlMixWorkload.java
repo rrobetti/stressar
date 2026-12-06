@@ -7,9 +7,11 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
 import java.util.SplittableRandom;
+import java.util.function.Consumer;
 
-final class SqlMixWorkload extends Workload {
+final class SqlMixWorkload extends Workload implements GroupedWorkload {
     private final SqlWorkload[] workloads;
+    private final String[] groupNames;
     private final long[] upperBounds;
     private final long totalWeight;
     private final SplittableRandom choiceRandom;
@@ -19,6 +21,7 @@ final class SqlMixWorkload extends Workload {
         Objects.requireNonNull(config, "CUSTOM_SQL_MIX requires workload.sqlGroups");
         List<SqlWorkloadMixConfig.Group> groups = config.getGroups();
         workloads = new SqlWorkload[groups.size()];
+        groupNames = new String[groups.size()];
         upperBounds = new long[groups.size()];
         SplittableRandom seeds = new SplittableRandom(seed);
         choiceRandom = seeds.split();
@@ -27,6 +30,7 @@ final class SqlMixWorkload extends Workload {
             SqlWorkloadMixConfig.Group group = groups.get(i);
             cumulative = Math.addExact(cumulative, group.getWeight());
             upperBounds[i] = cumulative;
+            groupNames[i] = group.getName();
             workloads[i] = new SqlWorkload(provider, group.getSql(), seeds.split().nextLong());
         }
         totalWeight = config.getTotalWeight();
@@ -35,6 +39,13 @@ final class SqlMixWorkload extends Workload {
     @Override
     public void execute() throws SQLException {
         workloads[chooseGroup()].execute();
+    }
+
+    @Override
+    public void execute(Consumer<String> selectedGroup) throws SQLException {
+        int group = chooseGroup();
+        selectedGroup.accept(groupNames[group]);
+        workloads[group].execute();
     }
 
     private synchronized int chooseGroup() {

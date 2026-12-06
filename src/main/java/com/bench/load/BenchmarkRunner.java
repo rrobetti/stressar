@@ -4,12 +4,14 @@ import com.bench.config.BenchmarkConfig;
 import com.bench.config.ConnectionProvider;
 import com.bench.config.ConnectionProviderFactory;
 import com.bench.config.OjpProvider;
+import com.bench.config.WorkloadConfig;
 import com.bench.metrics.LatencyRecorder;
 import com.bench.metrics.MetricsCollector;
 import com.bench.metrics.MetricsSnapshot;
 import com.bench.metrics.SummaryWriter;
 import com.bench.metrics.SystemMetricsCollector;
 import com.bench.metrics.TimeseriesWriter;
+import com.bench.metrics.SqlGroupMetricsWriter;
 import com.bench.workloads.Workload;
 import com.bench.workloads.WorkloadFactory;
 import org.slf4j.Logger;
@@ -24,6 +26,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Orchestrates a benchmark run with warmup, steady-state, and cooldown phases.
@@ -100,6 +104,7 @@ public class BenchmarkRunner {
             Double appCpuMedian;
             Long gcPauseMsTotal;
             MetricsSnapshot finalSnapshot = null;
+            Map<String, MetricsSnapshot> finalGroups = new HashMap<>();
 
             try (TimeseriesWriter timeseriesWriter = new TimeseriesWriter(
                     Paths.get(outputDir, "timeseries.csv").toString())) {
@@ -147,6 +152,8 @@ public class BenchmarkRunner {
                         // reflects only the measurement window (durationSec + drain overhead),
                         // not the cooldown or scheduler-shutdown overhead that follows.
                         finalSnapshot = loadGen.currentMetrics().cumulative.getSnapshot();
+                        loadGen.currentMetrics().groups.forEach((name, collector) ->
+                                finalGroups.put(name, collector.getSnapshot()));
 
                         // Cooldown phase
                         if (cooldownSec > 0) {
@@ -217,6 +224,11 @@ public class BenchmarkRunner {
             LatencyRecorder.exportHistogramToLog(finalSnapshot.copyLatencyHistogram(),
                     Paths.get(outputDir, "hdr.hlog").toString(),
                     steadyStateStart);
+
+            if (config.getWorkload().getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL_MIX) {
+                SqlGroupMetricsWriter.write(outputPath, config.getWorkload().getSqlGroups(), finalGroups,
+                        finalSnapshot.getStartTimeMs(), finalSnapshot.getTimestampMs());
+            }
 
             logger.info("=== Benchmark complete ===");
             if (logger.isInfoEnabled()) {

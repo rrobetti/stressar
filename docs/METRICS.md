@@ -134,6 +134,39 @@ Source: `BenchmarkRunner.java`, lines 80–133.
 
 ## 3. Output Files
 
+### SQL mix group results
+
+For `CUSTOM_SQL_MIX`, `sql-groups.json` contains each configured group in
+configuration order, its weight, measurement-phase attempts, successes,
+failures, incomplete operations, error counts by type, and successful-operation
+latency percentiles and mean in milliseconds. Failed operations contribute to
+failure counts but not successful latency histograms. An unselected group has
+zero counts; percentiles and `histogramFile` are null when there are no
+successful operations. The report omits error messages, but group names can
+contain sensitive text.
+
+The manifest names one `sql-group-NNN.hdr` HDR log per group with successful
+samples. These use the same microsecond units and histogram format as `hdr.hlog`.
+They use a different extension to avoid being accidentally included alongside
+the aggregate in existing `.hlog` scans. Use the manifest, not directory
+listing, to identify current group files when reusing an output directory.
+There is no automatic cross-replica group aggregation yet: merge compatible raw
+histograms, never average percentiles, and match the corresponding group and
+configuration across replicas. Aggregate `summary.json` and `hdr.hlog` remain
+unchanged.
+
+Group attribution follows the same phase selection as aggregate operations.
+The group is selected on worker execution, not when an open-loop operation is
+queued; rejected and cancelled queued operations therefore have no group.
+Group and aggregate snapshots are captured separately, so a worker still
+running after forced shutdown can cause their counts to differ; `incomplete`
+counts attempts recorded without a result at that group's snapshot time.
+Counts and percentiles are per logical SQL transaction, not per statement.
+There are no group timeseries, synchronized distributed measurements, dynamic
+mix changes or group-level rate updates. Each group is initialized lazily,
+inside the first operation's latency clock, and recording and histogram
+allocation add unmeasured overhead.
+
 ### timeseries.csv
 
 Written in real time while the scheduler runs, including potentially during
