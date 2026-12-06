@@ -132,7 +132,12 @@ public class SqlWorkloadTest {
                 "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG_UNIFORM, min: 2, max: 1}]}\n",
                 "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG_UNIFORM, min: 1, max: 2, value: 1}]}\n",
                 "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG_UNIFORM, min: 1.0, max: 2}]}\n",
-                "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG, value: 1, min: 0}]}\n"
+                "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG, value: 1, min: 0}]}\n",
+                "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG_VARIABLE, name: missing}]}\n",
+                "      - {name: x, sql: 'SELECT 1', capture: {variable: x, column: 0}}\n",
+                "      - {name: x, sql: 'SELECT 1', capture: {variable: x, column: 1}}\n"
+                        + "      - {name: y, sql: 'SELECT 1', capture: {variable: x, column: 1}}\n",
+                "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG_VARIABLE, name: x}], capture: {variable: x, column: 1}}\n"
         }) {
             assertThrows(IllegalArgumentException.class, () -> config(prefix + invalid));
         }
@@ -224,12 +229,15 @@ public class SqlWorkloadTest {
         String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
         ConnectionProvider provider = provider(url);
         BenchmarkConfig config = config("workload:\n  type: CUSTOM_SQL\n  seed: 42\n  sql:\n"
-                + "    name: concurrent\n    statements:\n      - name: insert\n"
-                + "        sql: INSERT INTO generated VALUES (?)\n"
-                + "        parameters: [{type: LONG_UNIFORM, min: 1, max: 10}]\n");
+                + "    name: concurrent\n    statements:\n      - name: capture\n"
+                + "        sql: SELECT ?\n"
+                + "        parameters: [{type: LONG_UNIFORM, min: 1, max: 10}]\n"
+                + "        capture: {variable: chosen, column: 1}\n"
+                + "      - name: insert\n        sql: INSERT INTO generated VALUES (?, ?)\n"
+                + "        parameters: [{type: LONG_VARIABLE, name: chosen}, {type: LONG_VARIABLE, name: chosen}]\n");
         config.setCustomSqlApproved(true);
         try (Connection anchor = provider.getConnection()) {
-            anchor.createStatement().execute("CREATE TABLE generated (number BIGINT)");
+            anchor.createStatement().execute("CREATE TABLE generated (number BIGINT, copy BIGINT)");
             Workload workload = WorkloadFactory.createWorkload(provider, config);
             var executor = Executors.newFixedThreadPool(4);
             try {
@@ -243,11 +251,61 @@ public class SqlWorkloadTest {
                 executor.shutdownNow();
             }
             try (ResultSet rs = anchor.createStatement().executeQuery(
-                    "SELECT COUNT(*), MIN(number), MAX(number) FROM generated")) {
+                    "SELECT COUNT(*), MIN(number), MAX(number), SUM(CASE WHEN number <> copy THEN 1 ELSE 0 END) FROM generated")) {
                 assertTrue(rs.next());
                 assertEquals(120, rs.getLong(1));
                 assertTrue(rs.getLong(2) >= 1);
                 assertTrue(rs.getLong(3) <= 10);
+                assertEquals(0, rs.getLong(4));
+            }
+        }
+    }
+
+    @Test
+    public void capturesAResultForLaterStatementsWithinTheTransaction() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
+        ConnectionProvider provider = provider(url);
+        BenchmarkConfig config = config("workload:\n  type: CUSTOM_SQL\n  sql:\n    name: capture\n"
+                + "    statements:\n      - name: lookup\n        sql: SELECT id FROM accounts WHERE id = ?\n"
+                + "        parameters: [{type: LONG, value: 2}]\n        capture: {variable: id, column: 1}\n"
+                + "      - name: update\n        sql: UPDATE accounts SET balance = balance + 1 WHERE id = ?\n"
+                + "        parameters: [{type: LONG_VARIABLE, name: id}]\n");
+        config.setCustomSqlApproved(true);
+        try (Connection anchor = provider.getConnection()) {
+            anchor.createStatement().execute("CREATE TABLE accounts (id BIGINT, balance BIGINT)");
+            anchor.createStatement().execute("INSERT INTO accounts VALUES (1, 10), (2, 20)");
+            WorkloadFactory.createWorkload(provider, config).execute();
+            try (ResultSet rs = anchor.createStatement().executeQuery("SELECT balance FROM accounts WHERE id = 2")) {
+                assertTrue(rs.next());
+                assertEquals(21, rs.getLong(1));
+            }
+        }
+    }
+
+    @Test
+    public void invalidCaptureRollsBackEarlierWork() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
+        ConnectionProvider provider = provider(url);
+        try (Connection anchor = provider.getConnection()) {
+            anchor.createStatement().execute("CREATE TABLE accounts (id BIGINT)");
+            anchor.createStatement().execute("INSERT INTO accounts VALUES (1), (2)");
+            for (String query : new String[] {
+                    "SELECT id FROM accounts WHERE id = 99",
+                    "SELECT id FROM accounts",
+                    "SELECT CAST(NULL AS DECIMAL)",
+                    "SELECT CAST(1.5 AS DECIMAL(2,1))",
+                    "UPDATE accounts SET id = 4"
+            }) {
+                String yaml = "workload:\n  type: CUSTOM_SQL\n  sql:\n    name: invalid capture\n"
+                        + "    statements:\n      - {name: update, sql: 'UPDATE accounts SET id = id + 10'}\n"
+                        + "      - {name: capture, sql: '" + query + "', capture: {variable: result, column: 1}}\n";
+                BenchmarkConfig config = config(yaml);
+                config.setCustomSqlApproved(true);
+                assertThrows(SQLException.class, () -> WorkloadFactory.createWorkload(provider, config).execute());
+                try (ResultSet rs = anchor.createStatement().executeQuery("SELECT SUM(id) FROM accounts")) {
+                    assertTrue(rs.next());
+                    assertEquals(3, rs.getLong(1));
+                }
             }
         }
     }

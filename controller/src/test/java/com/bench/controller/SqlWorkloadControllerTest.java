@@ -33,13 +33,15 @@ class SqlWorkloadControllerTest {
     private static final String DOCUMENT = """
             {"schemaVersion":1,"name":"lookup","queryTimeoutSeconds":5,
              "statements":[{"name":"find","sql":"SELECT ?, ?","parameters":[
-               {"type":"LONG_UNIFORM","min":-9223372036854775808,"max":9223372036854775807},{"type":"NULL"}]}]}
+               {"type":"LONG_UNIFORM","min":-9223372036854775808,"max":9223372036854775807},{"type":"NULL"}],
+               "capture":{"variable":"id","column":1}},
+               {"name":"use","sql":"SELECT ?","parameters":[{"type":"LONG_VARIABLE","name":"id"}]}]}
             """;
 
     private String create(String body) throws Exception {
         String response = mvc.perform(post("/api/sql-workloads").with(httpBasic("admin", "test-password-123"))
                         .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.statementCount").value(1))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.statementCount").value(2))
                 .andReturn().getResponse().getContentAsString();
         return json.readTree(response).get("id").asText();
     }
@@ -81,6 +83,8 @@ class SqlWorkloadControllerTest {
                 DOCUMENT.replace("9223372036854775807", "9223372036854775808"),
                 DOCUMENT.replace("\"type\":\"LONG_UNIFORM\"", "\"type\":\"DECIMAL\""),
                 DOCUMENT.replace("\"sql\":\"SELECT ?, ?\"", "\"sql\":\"SELECT ?, ?\",\"script\":\"echo bad\""),
+                DOCUMENT.replace("\"name\":\"id\"}]", "\"name\":\"missing\"}]"),
+                DOCUMENT.replace("\"column\":1", "\"column\":0"),
                 "schemaVersion: 1\nname: &alias [x]\nstatements: *alias\n"
         }) {
             mvc.perform(post("/api/sql-workloads/validate").with(httpBasic("admin", "test-password-123"))

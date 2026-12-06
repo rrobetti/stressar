@@ -13,7 +13,20 @@ import java.util.Set;
  * Trusted SQL statements and JDBC parameter definitions for one transaction.
  */
 public final class SqlWorkloadConfig {
-    public enum ParameterType { STRING, LONG, LONG_UNIFORM, DECIMAL, BOOLEAN, NULL }
+    public enum ParameterType { STRING, LONG, LONG_UNIFORM, LONG_VARIABLE, DECIMAL, BOOLEAN, NULL }
+
+    public static final class Capture {
+        private final String variable;
+        private final int column;
+
+        private Capture(String variable, int column) {
+            this.variable = variable;
+            this.column = column;
+        }
+
+        public String getVariable() { return variable; }
+        public int getColumn() { return column; }
+    }
 
     public static final class LongRange {
         private final long min;
@@ -45,16 +58,19 @@ public final class SqlWorkloadConfig {
         private final String name;
         private final String sql;
         private final List<Parameter> parameters;
+        private final Capture capture;
 
-        private Statement(String name, String sql, List<Parameter> parameters) {
+        private Statement(String name, String sql, List<Parameter> parameters, Capture capture) {
             this.name = name;
             this.sql = sql;
             this.parameters = Collections.unmodifiableList(parameters);
+            this.capture = capture;
         }
 
         public String getName() { return name; }
         public String getSql() { return sql; }
         public List<Parameter> getParameters() { return parameters; }
+        public Capture getCapture() { return capture; }
     }
 
     private final String name;
@@ -90,9 +106,10 @@ public final class SqlWorkloadConfig {
         }
         List<Statement> statements = new ArrayList<>();
         Set<String> names = new HashSet<>();
+        Set<String> variables = new HashSet<>();
         for (Object raw : (List<?>) rawStatements) {
             Map<?, ?> statement = map(raw, "statement");
-            keys(statement, "statement", "name", "sql", "parameters");
+            keys(statement, "statement", "name", "sql", "parameters", "capture");
             String statementName = label(statement.get("name"), "statement.name", 120);
             if (!names.add(statementName)) throw new IllegalArgumentException("Duplicate statement name: " + statementName);
             String sql = text(statement.get("sql"), "statement.sql", 65536);
@@ -101,15 +118,30 @@ public final class SqlWorkloadConfig {
                 throw new IllegalArgumentException("statement.parameters must be a list of at most 256 parameters");
             }
             List<Parameter> parameters = new ArrayList<>();
-            for (Object rawParameter : (List<?>) rawParameters) parameters.add(parameter(rawParameter));
-            statements.add(new Statement(statementName, sql, parameters));
+            for (Object rawParameter : (List<?>) rawParameters) {
+                Parameter parameter = parameter(rawParameter);
+                if (parameter.getType() == ParameterType.LONG_VARIABLE && !variables.contains(parameter.getValue()))
+                    throw new IllegalArgumentException("LONG_VARIABLE must reference an earlier captured variable");
+                parameters.add(parameter);
+            }
+            Capture capture = null;
+            if (statement.containsKey("capture")) {
+                Map<?, ?> rawCapture = map(statement.get("capture"), "statement.capture");
+                keys(rawCapture, "statement.capture", "variable", "column");
+                String variable = variableName(rawCapture.get("variable"));
+                long column = integer(rawCapture.get("column"), "capture.column");
+                if (column < 1 || column > 1000) throw new IllegalArgumentException("capture.column must be between 1 and 1000");
+                if (!variables.add(variable)) throw new IllegalArgumentException("Duplicate captured variable");
+                capture = new Capture(variable, (int) column);
+            }
+            statements.add(new Statement(statementName, sql, parameters, capture));
         }
         return new SqlWorkloadConfig(name, timeout, statements);
     }
 
     private static Parameter parameter(Object input) {
         Map<?, ?> parameter = map(input, "parameter");
-        keys(parameter, "parameter", "type", "value", "min", "max");
+        keys(parameter, "parameter", "type", "value", "min", "max", "name");
         String typeName = label(parameter.get("type"), "parameter.type", 20);
         ParameterType type;
         try {
@@ -117,6 +149,13 @@ public final class SqlWorkloadConfig {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("Unsupported SQL parameter type: " + typeName, e);
         }
+        if (type == ParameterType.LONG_VARIABLE) {
+            if (parameter.containsKey("value") || parameter.containsKey("min") || parameter.containsKey("max"))
+                throw new IllegalArgumentException("LONG_VARIABLE accepts only name");
+            return new Parameter(type, variableName(parameter.get("name")));
+        }
+        if (parameter.containsKey("name"))
+            throw new IllegalArgumentException("Only LONG_VARIABLE accepts name");
         if (type == ParameterType.LONG_UNIFORM) {
             if (parameter.containsKey("value"))
                 throw new IllegalArgumentException("LONG_UNIFORM accepts min and max, not value");
@@ -189,6 +228,13 @@ public final class SqlWorkloadConfig {
         if (label.chars().anyMatch(Character::isISOControl))
             throw new IllegalArgumentException(location + " must not contain control characters");
         return label;
+    }
+
+    private static String variableName(Object value) {
+        String name = label(value, "variable name", 64);
+        if (!name.matches("[A-Za-z_][A-Za-z0-9_]*"))
+            throw new IllegalArgumentException("Variable names must be simple identifiers");
+        return name;
     }
 
     private static long integer(Object value, String location) {

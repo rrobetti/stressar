@@ -687,6 +687,11 @@ workload:
         sql: "SELECT id FROM accounts WHERE id = ?"
         parameters:
           - {type: LONG_UNIFORM, min: 1, max: 10000}
+        capture: {variable: accountId, column: 1}
+      - name: check-account
+        sql: "SELECT id FROM accounts WHERE id = ?"
+        parameters:
+          - {type: LONG_VARIABLE, name: accountId}
 ```
 
 `name` and each statement name must be nonempty; statement names must be
@@ -707,8 +712,16 @@ optional `queryTimeoutSeconds` (1–86400) is passed to the JDBC driver per
 statement; enforcement is driver-dependent and it does not bound connection
 acquisition, commit or rollback.
 
-Only uniform integer generation is supported; variable capture, conditional
-steps and per-statement metrics are not. The controller stores and imports/exports
+An optional `capture` requires the first result set to contain exactly one row.
+The one-based `column` must be a non-null value convertible by the driver to
+an exact signed 64-bit integer; zero rows, multiple rows, null or fractional or
+out-of-range values fail the operation and trigger rollback. `LONG_VARIABLE`
+parameters can reference only variables captured by an earlier statement.
+Variable names must be unique simple identifiers and are scoped to one
+operation, including under concurrent execution.
+
+Only uniform integer generation and integer result capture are supported;
+conditional steps and per-statement metrics are not. The controller stores and imports/exports
 versioned definitions but cannot execute them or attach them to plans. To use
 a controller export with the CLI, copy the definition under `workload.sql` and
 provide the rest of the benchmark configuration and explicit approval. Remote
