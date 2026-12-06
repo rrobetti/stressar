@@ -551,10 +551,13 @@ These medians are descriptive statistics across repetitions, not percentiles
 of a combined distribution. Single-instance legacy summaries may be processed
 without histogram merging, but incomplete or malformed metrics are rejected.
 
-The separate legacy `ansible/scripts/generate_report.sh` still reports mean
-replica percentiles; those figures are not aggregate latency percentiles and
-should not be used as such. Concurrent workers use a concurrent histogram and
-error map, but live snapshots are not atomic across counters and histogram.
+The Ansible report uses `bench aggregate --replica-dir` to merge `replica-N`
+histograms and requires the built `bench` executable. It refuses to generate a
+new report if replicas, counts, run configurations or histograms are incomplete
+or incompatible; an existing report is left unchanged on failure. Set
+`STRESSAR_BENCH_BINARY` to use a different built executable. Concurrent workers
+use a concurrent histogram and error map, but live snapshots are not atomic
+across counters and histogram.
 Warmup resets and operations crossing phase boundaries also require further
 work before measurements can be treated as fully reliable.
 

@@ -39,11 +39,17 @@ public class AggregateCommand implements Callable<Integer> {
     
     @Option(names = {"-o", "--output-file"}, description = "Output CSV file", defaultValue = "results/summary_aggregated.csv")
     private String outputFile;
+
+    @Option(names = "--replica-dir", description = "Aggregate one Ansible run containing replica-N directories")
+    private Path replicaDir;
     
     private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
     
     @Override
     public Integer call() throws Exception {
+        if (replicaDir != null) {
+            return aggregateReplicaDirectory();
+        }
         logger.info("Aggregating results from: {}", inputDir);
         
         Path inputPath = Paths.get(inputDir);
@@ -81,6 +87,47 @@ public class AggregateCommand implements Callable<Integer> {
         logger.info("Aggregation complete. Results written to: {}", outputFile);
         return 0;
     }
+
+    private int aggregateReplicaDirectory() throws Exception {
+        if (!Files.isDirectory(replicaDir)) {
+            throw new IOException("Replica directory does not exist: " + replicaDir);
+        }
+        List<Path> paths;
+        try (Stream<Path> entries = Files.list(replicaDir)) {
+            paths = entries.filter(Files::isDirectory)
+                    .filter(p -> p.getFileName().toString().startsWith("replica-"))
+                    .sorted().collect(Collectors.toList());
+        }
+        if (paths.isEmpty()) throw new IOException("No replica directories in " + replicaDir);
+        List<RunData> runs = new ArrayList<>();
+        SummaryWriter.BenchmarkRunInfo firstInfo = null;
+        for (Path path : paths) {
+            String id = path.getFileName().toString().substring("replica-".length());
+            if (!id.matches("0|[1-9][0-9]*")) throw new IOException("Invalid replica directory: " + path);
+            RunData run = readSummary(path.resolve("summary.json"));
+            SummaryWriter.BenchmarkRunInfo info = run.summary.runInfo;
+            if (info == null || info.sut == null || info.workload == null || info.loadMode == null) {
+                throw new IOException("Missing run configuration in " + run.summaryPath);
+            }
+            if (firstInfo == null) {
+                firstInfo = info;
+            } else if (!Objects.equals(firstInfo.sut, info.sut)
+                    || !Objects.equals(firstInfo.workload, info.workload)
+                    || !Objects.equals(firstInfo.loadMode, info.loadMode)
+                    || firstInfo.targetRps != info.targetRps || firstInfo.concurrency != info.concurrency
+                    || firstInfo.durationSeconds != info.durationSeconds) {
+                throw new IOException("Replica run configurations differ: " + run.summaryPath);
+            }
+            run.instanceId = Integer.parseInt(id);
+            run.runNumber = 0;
+            run.hdrPath = path.resolve("hdr.hlog");
+            runs.add(run);
+        }
+        AggregatedResult result = aggregateRuns("report/report/report/rps_1", runs);
+        if (runs.size() == 1) aggregateInstances(result, runs);
+        writeSummaryCsv(Collections.singletonList(result));
+        return 0;
+    }
     
     private Map<String, List<RunData>> scanAndGroupRuns(Path rootPath) throws Exception {
         Map<String, List<RunData>> grouped = new HashMap<>();
@@ -101,6 +148,59 @@ public class AggregateCommand implements Callable<Integer> {
     }
     
     private RunData parseRunMetadata(Path rootPath, Path summaryPath) throws Exception {
+        RunData data = readSummary(summaryPath);
+
+        // Extract from path structure: results/raw/{timestamp}/{sut}/{workload}/{level}/{run_or_instance}/...
+        Path relativePath = rootPath.relativize(summaryPath.getParent());
+        String[] parts = relativePath.toString().split(java.util.regex.Pattern.quote(File.separator));
+
+        if (parts.length < 4) {
+            throw new IOException("Unexpected path structure: " + relativePath);
+        }
+
+        int idx = 0;
+        data.timestamp = parts[idx++];
+        data.sut = parts[idx++];
+        data.workload = parts[idx++];
+
+        // Parse RPS/level directory
+        String levelDir = parts[idx++];
+        if (levelDir.startsWith("rps_")) {
+            data.rps = Integer.parseInt(levelDir.substring(4));
+        } else if (levelDir.startsWith("overload_")) {
+            data.rps = Integer.parseInt(levelDir.substring(9));
+            data.isOverload = true;
+        } else {
+            throw new IOException("Unrecognized load level: " + levelDir);
+        }
+        if (data.rps < 1) throw new IOException("Load level must be positive");
+
+        // A repetition may contain multiple instance directories.
+        while (idx < parts.length) {
+            String runOrInstance = parts[idx++];
+            if (runOrInstance.startsWith("run_")) {
+                if (data.runNumber >= 0 || data.instanceId >= 0) throw new IOException("Invalid run directory order");
+                data.runNumber = Integer.parseInt(runOrInstance.substring(4));
+                if (data.runNumber < 0) throw new IOException("Negative run ID");
+            } else if (runOrInstance.startsWith("instance_")) {
+                if (data.instanceId >= 0) throw new IOException("Duplicate instance directory");
+                data.instanceId = Integer.parseInt(runOrInstance.substring(9));
+                if (data.instanceId < 0) throw new IOException("Negative instance ID");
+            } else {
+                throw new IOException("Unrecognized run directory: " + runOrInstance);
+            }
+        }
+
+        // Find HDR histogram file
+        Path hdrPath = summaryPath.getParent().resolve("hdr.hlog");
+        if (Files.exists(hdrPath)) {
+            data.hdrPath = hdrPath;
+        }
+
+        return data;
+    }
+
+    private RunData readSummary(Path summaryPath) throws Exception {
         // Read summary.json to get metadata
         SummaryWriter.SummaryData summary;
         boolean countsPresent;
@@ -133,54 +233,6 @@ public class AggregateCommand implements Callable<Integer> {
         data.summaryPath = summaryPath;
         data.summary = summary;
         data.countsPresent = countsPresent;
-        
-        // Extract from path structure: results/raw/{timestamp}/{sut}/{workload}/{level}/{run_or_instance}/...
-        Path relativePath = rootPath.relativize(summaryPath.getParent());
-        String[] parts = relativePath.toString().split(java.util.regex.Pattern.quote(File.separator));
-        
-        if (parts.length < 4) {
-            throw new IOException("Unexpected path structure: " + relativePath);
-        }
-        
-        int idx = 0;
-        data.timestamp = parts[idx++];
-        data.sut = parts[idx++];
-        data.workload = parts[idx++];
-        
-        // Parse RPS/level directory
-        String levelDir = parts[idx++];
-        if (levelDir.startsWith("rps_")) {
-            data.rps = Integer.parseInt(levelDir.substring(4));
-        } else if (levelDir.startsWith("overload_")) {
-            data.rps = Integer.parseInt(levelDir.substring(9));
-            data.isOverload = true;
-        } else {
-            throw new IOException("Unrecognized load level: " + levelDir);
-        }
-        if (data.rps < 1) throw new IOException("Load level must be positive");
-        
-        // A repetition may contain multiple instance directories.
-        while (idx < parts.length) {
-            String runOrInstance = parts[idx++];
-            if (runOrInstance.startsWith("run_")) {
-                if (data.runNumber >= 0 || data.instanceId >= 0) throw new IOException("Invalid run directory order");
-                data.runNumber = Integer.parseInt(runOrInstance.substring(4));
-                if (data.runNumber < 0) throw new IOException("Negative run ID");
-            } else if (runOrInstance.startsWith("instance_")) {
-                if (data.instanceId >= 0) throw new IOException("Duplicate instance directory");
-                data.instanceId = Integer.parseInt(runOrInstance.substring(9));
-                if (data.instanceId < 0) throw new IOException("Negative instance ID");
-            } else {
-                throw new IOException("Unrecognized run directory: " + runOrInstance);
-            }
-        }
-        
-        // Find HDR histogram file
-        Path hdrPath = summaryPath.getParent().resolve("hdr.hlog");
-        if (Files.exists(hdrPath)) {
-            data.hdrPath = hdrPath;
-        }
-        
         return data;
     }
 
@@ -409,9 +461,9 @@ public class AggregateCommand implements Callable<Integer> {
                     csv(result.timestamp), csv(result.sut), csv(result.workload), result.rps, result.numRuns));
                 writer.write(String.format(Locale.ROOT, "%.2f,%.2f,%.2f,",
                     result.attemptedRps, result.achievedRps, result.achievedRpsIQR));
-                writer.write(String.format(Locale.ROOT, "%.6f,%.6f,",
+                writer.write(String.format(Locale.ROOT, "%.17g,%.17g,",
                     result.errorRate, result.errorRateIQR));
-                writer.write(String.format(Locale.ROOT, "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%s%n",
+                writer.write(String.format(Locale.ROOT, "%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%s%n",
                     result.p50, result.p50IQR,
                     result.p95, result.p95IQR,
                     result.p99, result.p99IQR,

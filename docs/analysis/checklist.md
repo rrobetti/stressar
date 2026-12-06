@@ -12,7 +12,8 @@
 - [x] Add machine labels and groups, preserving existing records and older API updates.
 - [x] Merge replica histograms in the CLI aggregation path, reject incomplete inputs, and summarize repetitions separately.
 - [x] Use concurrent data structures for latency samples and error-type recording.
-- [ ] Correct legacy Ansible report percentile averaging and address atomic snapshots, resets and phase-boundary attribution.
+- [x] Merge replica histograms and exact error counts in the Ansible report rather than averaging percentiles.
+- [ ] Address atomic snapshots, resets and phase-boundary attribution.
 - [ ] Machine SSH credential storage, password authentication, permission discovery and reservations.
 - [ ] Complete detailed security, data model, API and execution design as each phase is implemented.
 - [ ] Phase 1: Java 21 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.

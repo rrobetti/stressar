@@ -56,7 +56,7 @@ in `inventory.yml` (do not use `local`).
 | 2b | `run_benchmarks_ojp.yml` | **ojp-prod (SUT-B):** orchestrated from `control`, benchmark JVM replicas run on `loadgen` hosts, OJP service validated on `ojp` nodes, no local client-side HikariCP pool. |
 | 2c | `run_benchmarks_pgbouncer.yml` | **pgbouncer-prod (SUT-C):** orchestrated from `control`, benchmark JVM replicas run on `loadgen` hosts, traffic via `haproxy` to `pgbouncer` nodes. |
 | 3 | `teardown.yml` | Stops OJP Server, pgBouncer, and HAProxy on their respective nodes and resets PostgreSQL statistics for the next run. |
-| — | `scripts/generate_report.sh` | Pure shell + `jq` script called automatically by all run playbooks; can also be run standalone. |
+| — | `scripts/generate_report.sh` | Shell + `jq` report generator called automatically by all run playbooks; requires the built `bench` distribution to merge replica histograms. |
 
 ---
 

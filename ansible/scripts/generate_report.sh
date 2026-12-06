@@ -13,15 +13,15 @@
 #
 # Arguments:
 #   RESULTS_DIR   Directory produced by a bench run (e.g. results/ojp-run-1).
-#                 May contain multiple replica-N/ subdirectories and a
-#                 node_metrics/ subdirectory with side-car CSVs.
+#                 Must contain replica-N/ subdirectories with summary.json and
+#                 hdr.hlog; it may also contain node_metrics/ side-car CSVs.
 #   OUTPUT_FILE   Path to the generated report (default: RESULTS_DIR/report.md).
 #   SLO_P95_LIMIT_MS
 #                 p95 latency SLO threshold in milliseconds (default: 50).
 #   SLO_ERROR_LIMIT
 #                 Error-rate SLO threshold as a fraction (default: 0.001 = 0.1%).
 #
-# Requirements: jq >= 1.6, awk, bash >= 4.
+# Requirements: jq >= 1.6, awk, bash >= 4, and the built bench distribution.
 
 set -euo pipefail
 
@@ -36,6 +36,14 @@ RESULTS_DIR="${1%/}"   # strip trailing slash
 OUTPUT_FILE="${2:-${RESULTS_DIR}/report.md}"
 SLO_P95_LIMIT="${3:-50}"
 SLO_ERROR_LIMIT="${4:-0.001}"
+number_pattern='^([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
+if [[ ! "${SLO_P95_LIMIT}" =~ ${number_pattern} || ! "${SLO_ERROR_LIMIT}" =~ ${number_pattern} ]] ||
+   ! awk -v p="${SLO_P95_LIMIT}" -v e="${SLO_ERROR_LIMIT}" 'BEGIN {exit !(p > 0 && e >= 0 && e <= 1)}'; then
+  echo "ERROR: SLO limits must be numeric, with p95 > 0 and error rate between 0 and 1." >&2
+  exit 1
+fi
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+BENCH_BINARY="${STRESSAR_BENCH_BINARY:-${SCRIPT_DIR}/../../build/install/stressar/bin/bench}"
 
 if [[ ! -d "${RESULTS_DIR}" ]]; then
   echo "ERROR: results directory '${RESULTS_DIR}' does not exist." >&2
@@ -55,6 +63,27 @@ if [[ ${#SUMMARY_FILES[@]} -eq 0 ]]; then
   echo "ERROR: no summary.json files found under '${RESULTS_DIR}'." >&2
   exit 1
 fi
+
+for f in "${SUMMARY_FILES[@]}"; do
+  replica_dir="$(dirname -- "${f}")"
+  if [[ "$(dirname -- "${replica_dir}")" != "${RESULTS_DIR}" ||
+        ! "$(basename -- "${replica_dir}")" =~ ^replica-(0|[1-9][0-9]*)$ ]]; then
+    echo "ERROR: expected only replica-N/summary.json under '${RESULTS_DIR}': ${f}" >&2
+    exit 1
+  fi
+done
+if [[ ! -x "${BENCH_BINARY}" ]]; then
+  echo "ERROR: built bench executable not found: ${BENCH_BINARY}" >&2
+  exit 1
+fi
+aggregate_csv="$(mktemp)"
+trap 'rm -f -- "${aggregate_csv}"' EXIT
+if ! "${BENCH_BINARY}" aggregate --replica-dir "${RESULTS_DIR}" --output-file "${aggregate_csv}" >&2; then
+  echo "ERROR: replica aggregation failed; no report was written (existing output is unchanged)." >&2
+  exit 1
+fi
+IFS=',' read -r _ _ _ _ _ _ _ _ agg_error_rate _ agg_p50 _ agg_p95 _ agg_p99 _ agg_p999 _ _ _ \
+  < <(tail -n 1 "${aggregate_csv}")
 
 # ── Helper: extract a field (returns "N/A" if absent or null) ─────────────────
 
@@ -149,8 +178,6 @@ aligned_sum_stats() {
 
 total_achieved_rps=0
 total_attempted_rps=0
-total_p50=0; total_p95=0; total_p99=0; total_p999=0
-total_error_rate=0
 total_total_requests=0
 total_failed_requests=0
 total_open_loop_attempted_ops=0
@@ -162,13 +189,8 @@ instance_count=0
 for f in "${SUMMARY_FILES[@]}"; do
   total_achieved_rps=$(jq -r ".achievedThroughputRps // 0" "${f}" | awk -v acc="${total_achieved_rps}" '{print acc + $1}')
   total_attempted_rps=$(jq -r ".attemptedRps // 0" "${f}" | awk -v acc="${total_attempted_rps}" '{print acc + $1}')
-  total_p50=$(jq -r ".latencyMs.p50  // 0" "${f}" | awk -v acc="${total_p50}"  '{print acc + $1}')
-  total_p95=$(jq -r ".latencyMs.p95  // 0" "${f}" | awk -v acc="${total_p95}"  '{print acc + $1}')
-  total_p99=$(jq -r ".latencyMs.p99  // 0" "${f}" | awk -v acc="${total_p99}"  '{print acc + $1}')
-  total_p999=$(jq -r ".latencyMs.p999 // 0" "${f}" | awk -v acc="${total_p999}" '{print acc + $1}')
-  total_error_rate=$(jq -r ".errorRate // 0" "${f}" | awk -v acc="${total_error_rate}" '{print acc + $1}')
-  total_total_requests=$(jq -r ".totalRequests // 0"  "${f}" | awk -v acc="${total_total_requests}"  '{print acc + $1}')
-  total_failed_requests=$(jq -r ".failedRequests // 0" "${f}" | awk -v acc="${total_failed_requests}" '{print acc + $1}')
+  total_total_requests=$(jq -r ".totalRequests"  "${f}" | awk -v acc="${total_total_requests}"  '{printf "%.0f", acc + $1}')
+  total_failed_requests=$(jq -r ".failedRequests" "${f}" | awk -v acc="${total_failed_requests}" '{printf "%.0f", acc + $1}')
   ol_attempted=$(jq -r ".runInfo.openLoopAttemptedOps // empty" "${f}")
   if [[ -n "${ol_attempted}" ]]; then
     total_open_loop_attempted_ops=$(awk -v acc="${total_open_loop_attempted_ops}" -v v="${ol_attempted}" 'BEGIN {print acc + v}')
@@ -184,11 +206,6 @@ done
 avg() { awk "BEGIN {printf \"%.2f\", $1 / $2}"; }
 
 agg_rps=$(avg "${total_achieved_rps}" "${instance_count}")
-agg_p50=$(avg "${total_p50}"  "${instance_count}")
-agg_p95=$(avg "${total_p95}"  "${instance_count}")
-agg_p99=$(avg "${total_p99}"  "${instance_count}")
-agg_p999=$(avg "${total_p999}" "${instance_count}")
-agg_error_rate=$(avg "${total_error_rate}" "${instance_count}")
 agg_error_rate_pct=$(awk "BEGIN {printf \"%.2f\", ${agg_error_rate} * 100}")
 total_agg_rps=$(awk "BEGIN {printf \"%.2f\", ${total_achieved_rps}}")
 total_attempted_agg_rps=$(awk "BEGIN {printf \"%.2f\", ${total_attempted_rps}}")
@@ -646,8 +663,8 @@ proxy_tier_host_aligned_stats="$(aligned_sum_stats "host_cpu_pct" "${steady_stat
 IFS='|' read -r proxy_tier_host_avg proxy_tier_host_p50 proxy_tier_host_p95 proxy_tier_host_p99 proxy_tier_host_peak _ _ <<< "${proxy_tier_host_aligned_stats}"
 
 
-p95_pass=$(awk "BEGIN {print (${agg_p95} < ${SLO_P95_LIMIT}) ? \"✅ PASS\" : \"❌ FAIL\"}")
-error_pass=$(awk "BEGIN {print (${agg_error_rate} < ${SLO_ERROR_LIMIT}) ? \"✅ PASS\" : \"❌ FAIL\"}")
+p95_pass=$(awk -v value="${agg_p95}" -v limit="${SLO_P95_LIMIT}" 'BEGIN {print (value < limit) ? "✅ PASS" : "❌ FAIL"}')
+error_pass=$(awk -v value="${agg_error_rate}" -v limit="${SLO_ERROR_LIMIT}" 'BEGIN {print (value < limit) ? "✅ PASS" : "❌ FAIL"}')
 
 ojp_proxy_tier_avg_cpu="${proxy_service_avg}"
 ojp_proxy_tier_peak_cpu="${proxy_service_peak}"
@@ -792,7 +809,10 @@ cat <<HEADER
 
 ---
 
-## Aggregate Metrics (mean across ${instance_count} instance(s))
+## Aggregate Metrics (${instance_count} instance(s))
+
+Latency percentiles are calculated from the merged replica histograms. Total
+throughput assumes overlapping measurement windows, which are not yet verified.
 
 | Metric | Value |
 |--------|-------|

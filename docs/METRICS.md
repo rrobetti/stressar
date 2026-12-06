@@ -505,8 +505,11 @@ hardware detection).
 ## 8. Multi-Replica Aggregation
 
 When 16 bench JVM replicas run in parallel, each writes its own
-`instance_N/summary.json` and `instance_N/hdr.hlog`. Running `bench aggregate`
-or `ansible/scripts/generate_report.sh` combines them.
+`instance_N/summary.json` and `instance_N/hdr.hlog`; Ansible uses `replica-N`
+directories. Running `bench aggregate` or `ansible/scripts/generate_report.sh`
+combines them. The report script requires the built bench distribution and
+rejects incomplete or incompatible replica results rather than estimating
+percentiles. It does not verify that measurement windows overlap.
 
 **Correct aggregation for histograms:**
 `HistogramAggregator.aggregateHistogramLogs()` merges HDR logs by **adding

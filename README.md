@@ -108,7 +108,7 @@ Comprehensive documentation is available in the `docs/` directory:
   - `setup.yml` — one command to install PostgreSQL, OJP Server, and build the bench tool
   - `run_benchmarks_ojp.yml` — parallel bench replicas + automatic Markdown report
   - `teardown.yml` — stop services and reset DB statistics
-  - `scripts/generate_report.sh` — standalone `jq`-based report generator
+  - `scripts/generate_report.sh` — report generator using `jq` and the built `bench` distribution
 
 - **[install/README.md](docs/install/README.md)** - Installation guides index
   - [Java](docs/install/JAVA.md) — JVM runtime (required)
