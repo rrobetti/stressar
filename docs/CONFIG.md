@@ -11,6 +11,7 @@ Complete reference for all configuration parameters with descriptions, defaults,
 - [Load Mode Settings](#load-mode-settings)
 - [Phase Durations](#phase-durations)
 - [Workload Types](#workload-types)
+- [Custom SQL transactions](#custom-sql-transactions)
 - [Parameter Distributions](#parameter-distributions)
 - [Data Generation Settings](#data-generation-settings)
 - [Metrics Configuration](#metrics-configuration)
@@ -649,6 +650,58 @@ olapPercent: 0.80
 ```
 
 ---
+
+## Custom SQL transactions
+
+The legacy CLI supports a trusted `CUSTOM_SQL` workload. Each logical operation
+obtains one connection and runs the named prepared statements in order, then
+commits. A statement error triggers a rollback attempt; rollback errors are
+reported with the original error. Database-specific DDL, transaction-control
+SQL, stored procedures and external side effects may not be transactional. A
+failed commit can have an unknown outcome and is not retried by this workload.
+The load generator can still schedule subsequent operations with the same
+fixed parameters, so those operations may repeat an effect after an unknown
+outcome.
+
+SQL is executable code: review the configuration and the target database before
+running it. `bench run`, `sweep` and `overload` require the explicit
+`--allow-custom-sql` command-line flag; an approval in the configuration file
+is ignored. This is not a SQL sandbox or protection against production targets.
+Database and driver error messages may include SQL or values; do not put secrets
+in workload definitions and review logs and reports before sharing.
+
+```yaml
+workload:
+  type: CUSTOM_SQL
+  openLoop: false
+  concurrency: 1
+  durationSeconds: 30
+  sql:
+    name: lookup
+    queryTimeoutSeconds: 5
+    statements:
+      - name: find-account
+        sql: "SELECT id FROM accounts WHERE id = ?"
+        parameters:
+          - {type: LONG, value: 1}
+```
+
+`name` and each statement name must be nonempty; statement names must be
+unique. One to 100 statements are allowed, with up to 256 ordered parameters
+per statement. Supported literal types are `STRING`, `LONG`, `DECIMAL`
+(a quoted decimal string), `BOOLEAN`, and `'NULL'` (quote it in YAML; omit its
+value). Parameters are passed to JDBC setters, not interpolated into SQL.
+`NULL` uses JDBC `setObject(index, null)` and may require an explicit SQL cast
+depending on the driver. Result-set rows are advanced and discarded without
+materializing their column values. The
+optional `queryTimeoutSeconds` (1–86400) is passed to the JDBC driver per
+statement; enforcement is driver-dependent and it does not bound connection
+acquisition, commit or rollback.
+
+These are fixed parameters, not generated values, variable capture, conditional
+steps or per-statement metrics. No controller API, UI, portable plan execution,
+or remote-agent integration is provided yet. Existing workload types are
+unchanged.
 
 ## Parameter Distributions
 

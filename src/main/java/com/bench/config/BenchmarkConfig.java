@@ -40,6 +40,17 @@ public class BenchmarkConfig {
     
     // Prepared statement caching
     private boolean enablePreparedStatementCache = true;
+    private boolean customSqlApproved;
+
+    public void setCustomSqlApproved(boolean customSqlApproved) {
+        this.customSqlApproved = customSqlApproved;
+    }
+
+    public void requireCustomSqlApproval() {
+        if (workload.getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL && !customSqlApproved) {
+            throw new IllegalArgumentException("CUSTOM_SQL requires explicit approval (--allow-custom-sql for CLI)");
+        }
+    }
 
     public BenchmarkConfig() {
         this.database = new DatabaseConfig();

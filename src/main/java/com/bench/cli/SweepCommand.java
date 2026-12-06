@@ -48,11 +48,16 @@ public class SweepCommand implements Callable<Integer> {
     
     @Option(names = {"-o", "--output-dir"}, description = "Output directory")
     private String outputDir;
+
+    @Option(names = "--allow-custom-sql", description = "Explicitly approve executing the configured SQL")
+    private boolean allowCustomSql;
     
     @Override
     public Integer call() throws Exception {
         logger.info("Loading configuration from: {}", configFile);
         BenchmarkConfig config = ConfigLoader.loadFromYaml(configFile);
+        config.setCustomSqlApproved(allowCustomSql);
+        config.requireCustomSqlApproval();
         
         // Set sweep parameters
         config.setSweepIncrementPercent(incrementPercent);

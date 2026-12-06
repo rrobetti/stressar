@@ -1,0 +1,178 @@
+package com.bench.config;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Trusted SQL statements and literal JDBC parameters for one transaction.
+ */
+public final class SqlWorkloadConfig {
+    public enum ParameterType { STRING, LONG, DECIMAL, BOOLEAN, NULL }
+
+    public static final class Parameter {
+        private final ParameterType type;
+        private final Object value;
+
+        private Parameter(ParameterType type, Object value) {
+            this.type = type;
+            this.value = value;
+        }
+
+        public ParameterType getType() { return type; }
+        public Object getValue() { return value; }
+    }
+
+    public static final class Statement {
+        private final String name;
+        private final String sql;
+        private final List<Parameter> parameters;
+
+        private Statement(String name, String sql, List<Parameter> parameters) {
+            this.name = name;
+            this.sql = sql;
+            this.parameters = Collections.unmodifiableList(parameters);
+        }
+
+        public String getName() { return name; }
+        public String getSql() { return sql; }
+        public List<Parameter> getParameters() { return parameters; }
+    }
+
+    private final String name;
+    private final int queryTimeoutSeconds;
+    private final List<Statement> statements;
+
+    private SqlWorkloadConfig(String name, int queryTimeoutSeconds, List<Statement> statements) {
+        this.name = name;
+        this.queryTimeoutSeconds = queryTimeoutSeconds;
+        this.statements = Collections.unmodifiableList(statements);
+    }
+
+    public String getName() { return name; }
+    public int getQueryTimeoutSeconds() { return queryTimeoutSeconds; }
+    public List<Statement> getStatements() { return statements; }
+
+    public static SqlWorkloadConfig parse(Object input) {
+        Map<?, ?> root = map(input, "workload.sql");
+        keys(root, "workload.sql", "name", "queryTimeoutSeconds", "statements");
+        String name = label(root.get("name"), "workload.sql.name", 120);
+        int timeout = 0;
+        if (root.containsKey("queryTimeoutSeconds")) {
+            long value = integer(root.get("queryTimeoutSeconds"), "workload.sql.queryTimeoutSeconds");
+            if (value < 1 || value > 86400) throw new IllegalArgumentException("queryTimeoutSeconds must be between 1 and 86400");
+            timeout = (int) value;
+        }
+        Object rawStatements = root.get("statements");
+        if (!(rawStatements instanceof List<?>) || ((List<?>) rawStatements).isEmpty()
+                || ((List<?>) rawStatements).size() > 100) {
+            throw new IllegalArgumentException("workload.sql.statements must contain 1 to 100 statements");
+        }
+        List<Statement> statements = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (Object raw : (List<?>) rawStatements) {
+            Map<?, ?> statement = map(raw, "statement");
+            keys(statement, "statement", "name", "sql", "parameters");
+            String statementName = label(statement.get("name"), "statement.name", 120);
+            if (!names.add(statementName)) throw new IllegalArgumentException("Duplicate statement name: " + statementName);
+            String sql = text(statement.get("sql"), "statement.sql", 65536);
+            Object rawParameters = statement.containsKey("parameters") ? statement.get("parameters") : Collections.emptyList();
+            if (!(rawParameters instanceof List<?>) || ((List<?>) rawParameters).size() > 256) {
+                throw new IllegalArgumentException("statement.parameters must be a list of at most 256 parameters");
+            }
+            List<Parameter> parameters = new ArrayList<>();
+            for (Object rawParameter : (List<?>) rawParameters) parameters.add(parameter(rawParameter));
+            statements.add(new Statement(statementName, sql, parameters));
+        }
+        return new SqlWorkloadConfig(name, timeout, statements);
+    }
+
+    private static Parameter parameter(Object input) {
+        Map<?, ?> parameter = map(input, "parameter");
+        keys(parameter, "parameter", "type", "value");
+        String typeName = label(parameter.get("type"), "parameter.type", 20);
+        ParameterType type;
+        try {
+            type = ParameterType.valueOf(typeName);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Unsupported SQL parameter type: " + typeName, e);
+        }
+        Object raw = parameter.get("value");
+        Object value;
+        switch (type) {
+            case STRING:
+                if (!(raw instanceof String) || ((String) raw).length() > 65536)
+                    throw new IllegalArgumentException("STRING parameter value must be a string of at most 65536 characters");
+                value = raw;
+                break;
+            case LONG:
+                value = integer(raw, "LONG parameter value");
+                break;
+            case DECIMAL:
+                if (!(raw instanceof String) || ((String) raw).length() > 128)
+                    throw new IllegalArgumentException("DECIMAL parameter value must be a decimal string");
+                try {
+                    BigDecimal decimal = new BigDecimal((String) raw);
+                    if (decimal.precision() > 128 || decimal.scale() < -128 || decimal.scale() > 128)
+                        throw new IllegalArgumentException("DECIMAL parameter precision and scale exceed supported limits");
+                    value = decimal;
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("Invalid DECIMAL parameter value", e);
+                }
+                break;
+            case BOOLEAN:
+                if (!(raw instanceof Boolean)) throw new IllegalArgumentException("BOOLEAN parameter value must be a boolean");
+                value = raw;
+                break;
+            case NULL:
+                if (parameter.containsKey("value") && raw != null)
+                    throw new IllegalArgumentException("NULL parameter must not have a non-null value");
+                value = null;
+                break;
+            default:
+                throw new IllegalStateException("Unhandled parameter type");
+        }
+        return new Parameter(type, value);
+    }
+
+    private static Map<?, ?> map(Object value, String location) {
+        if (!(value instanceof Map<?, ?>)) throw new IllegalArgumentException(location + " must be a mapping");
+        return (Map<?, ?>) value;
+    }
+
+    private static void keys(Map<?, ?> value, String location, String... allowed) {
+        Set<String> valid = new HashSet<>(Arrays.asList(allowed));
+        for (Object key : value.keySet()) {
+            if (!(key instanceof String) || !valid.contains(key))
+                throw new IllegalArgumentException(location + " contains an unsupported field");
+        }
+    }
+
+    private static String text(Object value, String location, int maxLength) {
+        if (!(value instanceof String) || ((String) value).trim().isEmpty() || ((String) value).length() > maxLength)
+            throw new IllegalArgumentException(location + " must be a non-empty string of at most " + maxLength + " characters");
+        return (String) value;
+    }
+
+    private static String label(Object value, String location, int maxLength) {
+        String label = text(value, location, maxLength);
+        if (label.chars().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException(location + " must not contain control characters");
+        return label;
+    }
+
+    private static long integer(Object value, String location) {
+        if (!(value instanceof Number) || value instanceof Float || value instanceof Double || value instanceof BigDecimal)
+            throw new IllegalArgumentException(location + " must be an integer");
+        try {
+            return new BigDecimal(value.toString()).longValueExact();
+        } catch (NumberFormatException | ArithmeticException e) {
+            throw new IllegalArgumentException(location + " must be a supported integer", e);
+        }
+    }
+}

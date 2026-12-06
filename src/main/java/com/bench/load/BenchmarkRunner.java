@@ -43,6 +43,7 @@ public class BenchmarkRunner {
      * Run the benchmark.
      */
     public void run() throws Exception {
+        config.requireCustomSqlApproval();
         // Create output directory
         Path outputPath = Paths.get(outputDir);
         Files.createDirectories(outputPath);

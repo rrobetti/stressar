@@ -28,6 +28,7 @@ public class WorkloadConfig {
     // Parameter distributions
     private boolean useZipf = false;
     private double zipfAlpha = 1.1;
+    private SqlWorkloadConfig sql;
     
     public enum WorkloadType {
         W1_READ_ONLY,
@@ -36,8 +37,13 @@ public class WorkloadConfig {
         W2_WRITE_ONLY,
         W3_SLOW_QUERY,
         W4_OLAP,
-        W5_HTAP
+        W5_HTAP,
+        CUSTOM_SQL
     }
+
+    public SqlWorkloadConfig getSql() { return sql; }
+
+    public void setSql(SqlWorkloadConfig sql) { this.sql = sql; }
 
     public WorkloadType getType() {
         return type;

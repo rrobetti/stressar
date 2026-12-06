@@ -1,0 +1,185 @@
+package com.bench.workloads;
+
+import com.bench.cli.ConfigLoader;
+import com.bench.cli.OverloadCommand;
+import com.bench.cli.RunCommand;
+import com.bench.cli.SweepCommand;
+import com.bench.config.BenchmarkConfig;
+import com.bench.config.ConnectionProvider;
+import com.google.gson.JsonParser;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import picocli.CommandLine;
+
+import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.UUID;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+public class SqlWorkloadTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+
+    private BenchmarkConfig config(String yaml) throws Exception {
+        java.nio.file.Path file = temp.newFile().toPath();
+        Files.write(file, yaml.getBytes(StandardCharsets.UTF_8));
+        return ConfigLoader.loadFromYaml(file.toString());
+    }
+
+    private ConnectionProvider provider(String url) {
+        JdbcDataSource source = new JdbcDataSource();
+        source.setURL(url);
+        source.setUser("sa");
+        return new ConnectionProvider() {
+            public Connection getConnection() throws SQLException { return source.getConnection(); }
+            public DataSource getDataSource() { return source; }
+            public String getModeName() { return "test"; }
+            public int getPoolSize() { return 1; }
+            public void close() {}
+        };
+    }
+
+    @Test
+    public void executesPreparedStatementsAndCommitsAsOneOperation() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
+        String yaml = "workload:\n"
+                + "  type: CUSTOM_SQL\n"
+                + "  sql:\n"
+                + "    name: custom transaction\n"
+                + "    queryTimeoutSeconds: 2\n"
+                + "    statements:\n"
+                + "      - name: insert\n"
+                + "        sql: INSERT INTO entries VALUES (?, ?, ?, ?, ?)\n"
+                + "        parameters:\n"
+                + "          - {type: LONG, value: 7}\n"
+                + "          - {type: STRING, value: \"O'Reilly\"}\n"
+                + "          - {type: DECIMAL, value: '12.30'}\n"
+                + "          - {type: BOOLEAN, value: true}\n"
+                + "          - {type: 'NULL'}\n"
+                + "      - name: read\n"
+                + "        sql: SELECT * FROM entries WHERE id = ?\n"
+                + "        parameters:\n"
+                + "          - {type: LONG, value: 7}\n";
+        ConnectionProvider provider = provider(url);
+        try (Connection anchor = provider.getConnection()) {
+            anchor.createStatement().execute("CREATE TABLE entries (id BIGINT, name VARCHAR(100), amount DECIMAL(8,2), active BOOLEAN, note VARCHAR(20))");
+            BenchmarkConfig config = config(yaml);
+            assertThrows(IllegalArgumentException.class, () -> WorkloadFactory.createWorkload(provider, config));
+            config.setCustomSqlApproved(true);
+            Workload workload = WorkloadFactory.createWorkload(provider, config);
+            assertEquals("custom transaction", workload.getName());
+            workload.execute();
+            try (ResultSet rs = anchor.createStatement().executeQuery("SELECT * FROM entries")) {
+                assertTrue(rs.next());
+                assertEquals(7, rs.getLong(1));
+                assertEquals("O'Reilly", rs.getString(2));
+                assertEquals("12.30", rs.getBigDecimal(3).toPlainString());
+                assertTrue(rs.getBoolean(4));
+                assertEquals(null, rs.getString(5));
+            }
+        }
+    }
+
+    @Test
+    public void rollsBackEarlierStatementsWhenLaterStatementFails() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
+        String yaml = "workload:\n"
+                + "  type: CUSTOM_SQL\n"
+                + "  sql:\n"
+                + "    name: rollback test\n"
+                + "    statements:\n"
+                + "      - {name: update, sql: 'UPDATE entries SET id = 2'}\n"
+                + "      - {name: fail, sql: 'INSERT INTO missing_table VALUES (1)'}\n";
+        ConnectionProvider provider = provider(url);
+        try (Connection anchor = provider.getConnection()) {
+            anchor.createStatement().execute("CREATE TABLE entries (id BIGINT)");
+            anchor.createStatement().execute("INSERT INTO entries VALUES (1)");
+            BenchmarkConfig config = config(yaml);
+            config.setCustomSqlApproved(true);
+            Workload workload = WorkloadFactory.createWorkload(provider, config);
+            assertThrows(SQLException.class, workload::execute);
+            try (ResultSet rs = anchor.createStatement().executeQuery("SELECT id FROM entries")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    public void rejectsMalformedOrUnsupportedDefinitionsBeforeExecution() throws Exception {
+        String prefix = "workload:\n  type: CUSTOM_SQL\n  sql:\n    name: test\n    statements:\n";
+        for (String invalid : new String[] {
+                "      - {name: x, sql: 'SELECT 1', ignored: true}\n",
+                "      - {name: x, sql: 'SELECT 1'}\n      - {name: x, sql: 'SELECT 2'}\n",
+                "      - {name: x, sql: 'SELECT ?', parameters: [{type: LONG, value: 1.5}]}\n",
+                "      - {name: x, sql: 'SELECT ?', parameters: [{type: DECIMAL, value: '1e1000'}]}\n",
+                "      - {name: x, sql: 'SELECT ?', parameters: [{type: UNKNOWN, value: 1}]}\n"
+        }) {
+            assertThrows(IllegalArgumentException.class, () -> config(prefix + invalid));
+        }
+        assertThrows(IllegalArgumentException.class, () -> config("workload:\n  type: CUSTOM_SQL\n"));
+        assertThrows(IllegalArgumentException.class,
+                () -> config("workload:\n  type: W1_READ_ONLY\n  sql: {}\n"));
+        assertThrows(org.yaml.snakeyaml.error.YAMLException.class, () -> config(prefix
+                + "      - name: x\n        sql: SELECT 1\n        sql: DELETE FROM entries\n"));
+    }
+
+    @Test
+    public void cliRequiresApprovalBeforeCreatingOutputOrConnecting() throws Exception {
+        Path file = temp.newFile("custom.yaml").toPath();
+        Files.write(file, ("customSqlApproved: true\nworkload:\n  type: CUSTOM_SQL\n  sql:\n    name: test\n    statements:\n"
+                + "      - {name: x, sql: 'SELECT 1'}\n").getBytes(StandardCharsets.UTF_8));
+        Path output = temp.getRoot().toPath().resolve("not-created");
+        for (Object command : new Object[] {new RunCommand(), new SweepCommand(), new OverloadCommand()}) {
+            CommandLine cli = new CommandLine(command);
+            java.io.StringWriter error = new java.io.StringWriter();
+            cli.setErr(new java.io.PrintWriter(error));
+            int exit = cli.execute("--config", file.toString());
+            assertTrue(exit != 0);
+            assertTrue(error.toString().contains("--allow-custom-sql"));
+        }
+        CommandLine cli = new CommandLine(new RunCommand());
+        cli.setErr(new java.io.PrintWriter(new java.io.StringWriter()));
+        assertTrue(cli.execute("--config", file.toString(), "--output", output.toString()) != 0);
+        assertTrue(Files.notExists(output));
+    }
+
+    @Test
+    public void approvedCliRunExecutesCustomSqlThroughConnectionPool() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "");
+        ConnectionProvider provider = provider(url);
+        try (Connection anchor = provider.getConnection()) {
+            anchor.createStatement().execute("CREATE TABLE counter (total BIGINT)");
+            anchor.createStatement().execute("INSERT INTO counter VALUES (0)");
+            Path file = temp.newFile("run.yaml").toPath();
+            Files.write(file, ("database:\n  jdbcUrl: '" + url + "'\n  username: sa\n  password: ''\n"
+                    + "poolSize: 1\nworkload:\n  type: CUSTOM_SQL\n  openLoop: false\n  concurrency: 1\n"
+                    + "  warmupSeconds: 0\n  durationSeconds: 1\n  cooldownSeconds: 0\n"
+                    + "  sql:\n    name: counter\n    statements:\n"
+                    + "      - {name: increment, sql: 'UPDATE counter SET total = total + 1'}\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            Path output = temp.getRoot().toPath().resolve("output");
+            java.io.StringWriter error = new java.io.StringWriter();
+            CommandLine cli = new CommandLine(new RunCommand());
+            cli.setErr(new java.io.PrintWriter(error));
+            int exit = cli.execute("--config", file.toString(), "--output", output.toString(), "--allow-custom-sql");
+            assertEquals(error.toString(), 0, exit);
+            long completed = JsonParser.parseString(new String(Files.readAllBytes(output.resolve("summary.json")),
+                    StandardCharsets.UTF_8)).getAsJsonObject().get("successfulRequests").getAsLong();
+            try (ResultSet rs = anchor.createStatement().executeQuery("SELECT total FROM counter")) {
+                assertTrue(rs.next());
+                assertTrue(completed > 0);
+                assertEquals(completed, rs.getLong(1));
+            }
+        }
+    }
+}

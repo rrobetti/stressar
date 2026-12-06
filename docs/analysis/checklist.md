@@ -7,6 +7,7 @@
 - [x] Add persistent basic plan definitions with shared JSON/YAML validation, import/export and a step editor.
 - [x] Bound the existing open-loop worker queue by default and report saturation, queued cancellations and worker delays.
 - [x] Add version-checked local open-loop rate updates that retain the running worker pool.
+- [x] Add an explicitly approved CLI-only custom SQL transaction workload with fixed typed JDBC parameters.
 - [ ] Connect dynamic updates to authenticated agents, synchronized distributed execution and recorded timelines.
 - [x] Add bounded SSH connectivity checks using controller-local keys and existing known hosts.
 - [x] Add basic Linux discovery over the same bounded SSH path and persist its latest result per machine.
