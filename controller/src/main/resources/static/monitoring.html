@@ -28,6 +28,8 @@
     </div>
     <button class="btn btn-primary" type="submit" disabled id="run">Instant query</button>
     <button class="btn btn-outline-primary" type="button" disabled id="range">Chart range</button>
+    <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="live"><label class="form-check-label" for="live">Refresh chart every 15 seconds after each query completes</label></div>
+    <p id="live-status" class="text-body-secondary" role="status"></p>
   </form>
   <p id="chart-notice" class="text-body-secondary"></p>
   <div id="chart" style="height: 400px" role="img" aria-label="Prometheus query time series"></div>

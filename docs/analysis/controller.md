@@ -206,6 +206,11 @@ can chart a recent range as returned by Prometheus, without interpolation or
 aggregation, with a raw JSON text alternative. The browser chart rejects more
 than 100 series or 100,000 samples and native histogram series; non-finite
 samples are gaps. The API still returns the raw range response.
+The optional browser refresh waits 15 seconds after each completed query,
+pauses while the page is hidden and stops on query or chart errors, field
+changes or explicit unchecking. It uses the browser clock for the range and
+displays the UTC end time. It is not a server-side collector; closing the page
+stops it and no samples are persisted.
 Mutations and queries require CSRF protection. Queries are sent as form-encoded
 POSTs to the base URL's `api/v1/query` or `api/v1/query_range`, preserving any URL path prefix. A changed
 or deleted target invalidates an in-flight result. Input is limited to 16 KiB
@@ -224,8 +229,8 @@ Queries and results may themselves contain sensitive data. This is an
 administrator-controlled outbound connection to any reachable HTTP(S) host,
 including loopback and private networks, not an SSRF sandbox. Protect controller
 access and restrict its network egress as appropriate. Expensive queries can
-load Prometheus. This integration does not install Prometheus/Grafana, automatically poll
-time series, associate metrics with machines or experiments, or retain
+load Prometheus. This integration does not install Prometheus/Grafana, collect
+time series in the background, associate metrics with machines or experiments, or retain
 results. It has only been exercised against a local test server, not a real
 Prometheus deployment.
 

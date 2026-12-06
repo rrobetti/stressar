@@ -1,6 +1,8 @@
 $(function () {
     let csrf;
     let editing = null;
+    let timer = null;
+    let generation = 0;
     const chart = echarts.init(document.getElementById('chart'));
     const error = $('#error');
 
@@ -19,6 +21,19 @@ $(function () {
         $('#name, #url').val('');
     }
 
+    function stopLive(message) {
+        generation++;
+        clearTimeout(timer);
+        timer = null;
+        $('#live').prop('checked', false);
+        $('#live-status').text(message || '');
+    }
+
+    function clearResults() {
+        chart.clear();
+        $('#result, #chart-notice').text('');
+    }
+
     function load() {
         $.getJSON('/api/monitoring-profiles').done(function (profiles) {
             const table = $('#profiles').empty();
@@ -34,8 +49,11 @@ $(function () {
                     $('#url').val(profile.prometheusUrl);
                 }).appendTo(actions);
                 $('<button type="button" class="btn btn-sm btn-outline-danger">Delete</button>').on('click', function () {
-                    if (window.confirm('Delete this monitoring profile?'))
+                    if (window.confirm('Delete this monitoring profile?')) {
+                        stopLive('Auto-refresh stopped because profiles changed.');
+                        clearResults();
                         request('/api/monitoring-profiles/' + profile.id, 'DELETE').done(load).fail(showError);
+                    }
                 }).appendTo(actions);
                 row.append(actions).appendTo(table);
             });
@@ -46,40 +64,53 @@ $(function () {
     $('#cancel').on('click', reset);
     $('#profile-form').on('submit', function (event) {
         event.preventDefault();
+        stopLive('Auto-refresh stopped because profiles changed.');
+        clearResults();
         request('/api/monitoring-profiles' + (editing ? '/' + editing : ''), editing ? 'PUT' : 'POST',
             JSON.stringify({name: $('#name').val(), prometheusUrl: $('#url').val()}))
             .done(function () { error.addClass('d-none'); reset(); load(); }).fail(showError);
     });
     $('#query-form').on('submit', function (event) {
         event.preventDefault();
+        stopLive('');
         error.addClass('d-none');
-        chart.clear();
-        $('#chart-notice').text('');
-        $('#result').text('');
+        clearResults();
         $('#run, #range').prop('disabled', true);
+        const requestGeneration = generation;
         request('/api/monitoring-profiles/' + $('#profile').val() + '/instant-query', 'POST',
             JSON.stringify({query: $('#query').val()}))
-            .done(function (result) { $('#result').text(JSON.stringify(result, null, 2)); })
-            .fail(showError).always(function () { $('#run, #range').prop('disabled', false); });
+            .done(function (result) {
+                if (requestGeneration === generation) $('#result').text(JSON.stringify(result, null, 2));
+            }).fail(function (xhr) {
+                if (requestGeneration === generation) showError(xhr);
+            }).always(function () { $('#run, #range').prop('disabled', false); });
     });
-    $('#range').on('click', function () {
+    function runRange() {
+        clearTimeout(timer);
+        timer = null;
+        const requestGeneration = ++generation;
         const form = $('#query-form')[0];
-        if (!form.reportValidity()) return;
+        if (!form.reportValidity()) {
+            stopLive('Auto-refresh stopped: correct the query fields.');
+            return;
+        }
         const windowSeconds = Number($('#window').val());
         const step = Number($('#step').val());
         const end = Math.floor(Date.now() / 1000);
         if (!Number.isSafeInteger(windowSeconds) || !Number.isSafeInteger(step)
             || windowSeconds > end || Math.floor(windowSeconds / step) + 1 > 11000) {
             error.text('Invalid range or step; at most 11000 points per series are supported.').removeClass('d-none');
+            stopLive('Auto-refresh stopped: invalid range.');
             return;
         }
         error.addClass('d-none');
-        chart.clear();
-        $('#result, #chart-notice').text('');
+        clearResults();
         $('#run, #range').prop('disabled', true);
+        let valid = false;
         request('/api/monitoring-profiles/' + $('#profile').val() + '/range-query', 'POST',
             JSON.stringify({query: $('#query').val(), start: end - windowSeconds, end: end, step: step}))
             .done(function (result) {
+                if (requestGeneration !== generation) return;
                 $('#result').text(JSON.stringify(result, null, 2));
                 try {
                     const rows = result.response.data.result;
@@ -101,15 +132,50 @@ $(function () {
                         });
                         return {name: JSON.stringify(row.metric), type: 'line', showSymbol: false, data: points};
                     });
-                    if (!series.length) $('#chart-notice').text('No series returned.');
+                    const warnings = result.response.warnings;
+                    if (warnings !== undefined && (!Array.isArray(warnings) || warnings.some(w => typeof w !== 'string')))
+                        throw new Error('Unsupported Prometheus warnings; see raw response.');
+                    $('#chart-notice').text((!series.length ? 'No series returned. ' : '')
+                        + (warnings && warnings.length ? 'Prometheus warnings: ' + warnings.join('; ') : ''));
                     chart.setOption({tooltip: {show: false}, legend: {type: 'scroll'},
                         xAxis: {type: 'time'}, yAxis: {type: 'value', scale: true}, series: series});
+                    $('#live-status').text('Last range end: ' + new Date(end * 1000).toISOString());
+                    valid = true;
                 } catch (problem) {
                     chart.clear();
                     error.text(problem.message).removeClass('d-none');
+                    stopLive('Auto-refresh stopped: chart data could not be displayed.');
                 }
-            }).fail(showError).always(function () { $('#run, #range').prop('disabled', false); });
+            }).fail(function (xhr) {
+                if (requestGeneration !== generation) return;
+                showError(xhr);
+                stopLive('Auto-refresh stopped: query failed.');
+            }).always(function () {
+                $('#run, #range').prop('disabled', false);
+                if (valid && requestGeneration === generation && $('#live').prop('checked')) {
+                    timer = setTimeout(refreshWhenVisible, 15000);
+                }
+            });
+    }
+
+    function refreshWhenVisible() {
+        if (!$('#live').prop('checked')) return;
+        if (document.hidden) {
+            $('#live-status').text('Auto-refresh paused while this page is hidden.');
+            timer = setTimeout(refreshWhenVisible, 15000);
+        } else runRange();
+    }
+
+    $('#range').on('click', runRange);
+    $('#live').on('change', function () {
+        if (!this.checked) stopLive('Auto-refresh stopped.');
+        else $('#live-status').text('Select Chart range to start auto-refresh.');
     });
+    $('#profile, #query, #window, #step').on('input change', function () {
+        stopLive($('#live').prop('checked') ? 'Auto-refresh stopped because query fields changed.' : '');
+        clearResults();
+    });
+    $(window).on('beforeunload', function () { clearTimeout(timer); });
     $(window).on('resize', function () { chart.resize(); });
     $.getJSON('/api/csrf').done(function (token) {
         csrf = token;
