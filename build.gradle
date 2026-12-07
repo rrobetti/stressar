@@ -17,6 +17,7 @@ repositories {
 }
 
 dependencies {
+    implementation project(':plan-format')
     // Database
     implementation 'org.postgresql:postgresql:42.7.11'
     implementation 'com.zaxxer:HikariCP:5.1.0'
@@ -51,6 +52,7 @@ dependencies {
     // Testing
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.hamcrest:hamcrest:2.2'
+    testImplementation 'com.h2database:h2:2.3.232'
 }
 
 application {

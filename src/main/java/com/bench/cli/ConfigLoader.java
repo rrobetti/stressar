@@ -6,9 +6,14 @@ import com.bench.config.DatabaseConfig;
 import com.bench.config.OjpConfig;
 import com.bench.config.OjpPoolSharing;
 import com.bench.config.OjpVirtualConnectionMode;
+import com.bench.plan.SqlWorkloadConfig;
+import com.bench.plan.SqlWorkloadMixConfig;
 import com.bench.config.WorkloadConfig;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
+import java.io.ByteArrayInputStream;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.Map;
@@ -27,7 +32,15 @@ public class ConfigLoader {
         BenchmarkConfig config = new BenchmarkConfig();
 
         try (InputStream is = new FileInputStream(filename)) {
-            Map<String, Object> data = yaml.load(is);
+            byte[] source = is.readAllBytes();
+            Map<String, Object> data = yaml.load(new ByteArrayInputStream(source));
+            Object workload = data.get("workload");
+            if (workload instanceof Map<?, ?> && ("CUSTOM_SQL".equals(((Map<?, ?>) workload).get("type"))
+                    || "CUSTOM_SQL_MIX".equals(((Map<?, ?>) workload).get("type")))) {
+                LoaderOptions options = new LoaderOptions();
+                options.setAllowDuplicateKeys(false);
+                data = new Yaml(new SafeConstructor(options)).load(new ByteArrayInputStream(source));
+            }
 
             configDatabase(data, config);
 
@@ -162,6 +175,22 @@ public class ConfigLoader {
         applyWorkloadMixPercents(wlData, wlConfig);
         applyWorkloadSeed(wlData, wlConfig);
         applyWorkloadZipf(wlData, wlConfig);
+        if (wlData.containsKey("sql")) {
+            if (wlConfig.getType() != WorkloadConfig.WorkloadType.CUSTOM_SQL) {
+                throw new IllegalArgumentException("workload.sql requires type CUSTOM_SQL");
+            }
+            wlConfig.setSql(SqlWorkloadConfig.parse(wlData.get("sql")));
+        }
+        if (wlConfig.getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL && wlConfig.getSql() == null) {
+            throw new IllegalArgumentException("CUSTOM_SQL requires workload.sql");
+        }
+        if (wlData.containsKey("sqlGroups")) {
+            if (wlConfig.getType() != WorkloadConfig.WorkloadType.CUSTOM_SQL_MIX)
+                throw new IllegalArgumentException("workload.sqlGroups requires type CUSTOM_SQL_MIX");
+            wlConfig.setSqlGroups(SqlWorkloadMixConfig.parse(wlData.get("sqlGroups")));
+        }
+        if (wlConfig.getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL_MIX && wlConfig.getSqlGroups() == null)
+            throw new IllegalArgumentException("CUSTOM_SQL_MIX requires workload.sqlGroups");
         return wlConfig;
     }
 
@@ -180,6 +209,9 @@ public class ConfigLoader {
         }
         if (wlData.containsKey("openLoopMaxConcurrency")) {
             wlConfig.setOpenLoopMaxConcurrency((Integer) wlData.get("openLoopMaxConcurrency"));
+        }
+        if (wlData.containsKey("openLoopQueueCapacity")) {
+            wlConfig.setOpenLoopQueueCapacity((Integer) wlData.get("openLoopQueueCapacity"));
         }
     }
 

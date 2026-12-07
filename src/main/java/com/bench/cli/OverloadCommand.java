@@ -46,11 +46,16 @@ public class OverloadCommand implements Callable<Integer> {
     
     @Option(names = {"--sweep-results"}, description = "Path to sweep summary CSV to read max RPS")
     private String sweepResultsPath;
+
+    @Option(names = "--allow-custom-sql", description = "Explicitly approve executing the configured SQL")
+    private boolean allowCustomSql;
     
     @Override
     public Integer call() throws Exception {
         logger.info("Loading configuration from: {}", configFile);
         BenchmarkConfig config = ConfigLoader.loadFromYaml(configFile);
+        config.setCustomSqlApproved(allowCustomSql);
+        config.requireCustomSqlApproval();
         
         // Determine max RPS
         int targetMaxRps;

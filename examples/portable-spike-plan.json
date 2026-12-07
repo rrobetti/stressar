@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "Mixed workload spike and recovery",
+  "description": "Portable plan example; execution is not yet supported.",
+  "workload": {
+    "mode": "OPEN_LOOP",
+    "distribution": [
+      { "queryGroup": "fast", "weight": 90 },
+      { "queryGroup": "heavy", "weight": 10 }
+    ]
+  },
+  "steps": [
+    { "type": "WARMUP", "targetRps": 10, "durationSeconds": 30 },
+    { "type": "LOAD", "targetRps": 10, "durationSeconds": 5 },
+    { "type": "LOAD", "targetRps": 50, "durationSeconds": 20 },
+    { "type": "LOAD", "targetRps": 100, "durationSeconds": 5 },
+    { "type": "LOAD", "targetRps": 5, "durationSeconds": 60 }
+  ]
+}

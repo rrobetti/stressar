@@ -139,6 +139,12 @@ public class SummaryWriter {
         // Open-loop specific metrics
         public Long openLoopAttemptedOps;
         public Long openLoopMissedOpportunities;
+        public Long openLoopRejectedOps;
+        public Long openLoopCancelledQueuedOps;
+        public Long openLoopIncompleteActiveOps;
+        public Integer openLoopQueueCapacity;
+        public Long openLoopStartedOps;
+        public Double openLoopWorkerQueueDelayMs;
         public Double openLoopSchedulingDelayMs;
         
         // OJP-specific fields

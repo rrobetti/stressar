@@ -1,9 +1,11 @@
 package com.bench.metrics;
 
 import org.HdrHistogram.Histogram;
+import org.HdrHistogram.ConcurrentHistogram;
 import org.HdrHistogram.HistogramLogWriter;
 
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.util.concurrent.TimeUnit;
 
@@ -23,7 +25,7 @@ public class LatencyRecorder {
     public LatencyRecorder(long highestTrackableValueMs, int numberOfSignificantValueDigits) {
         this.highestTrackableValue = TimeUnit.MILLISECONDS.toMicros(highestTrackableValueMs);
         this.numberOfSignificantValueDigits = numberOfSignificantValueDigits;
-        this.histogram = new Histogram(highestTrackableValue, numberOfSignificantValueDigits);
+        this.histogram = new ConcurrentHistogram(highestTrackableValue, numberOfSignificantValueDigits);
     }
     
     /**
@@ -98,6 +100,10 @@ public class LatencyRecorder {
      * Export histogram to HdrHistogram log format.
      */
     public void exportToLog(String filename, long startTime) throws Exception {
+        exportHistogramToLog(copyHistogram(), filename, startTime);
+    }
+
+    public static void exportHistogramToLog(Histogram histogram, String filename, long startTime) throws Exception {
         try (FileOutputStream fos = new FileOutputStream(filename);
              PrintStream ps = new PrintStream(fos)) {
             HistogramLogWriter writer = new HistogramLogWriter(ps);
@@ -106,6 +112,7 @@ public class LatencyRecorder {
             writer.outputStartTime(startTime);
             writer.outputLegend();
             writer.outputIntervalHistogram(histogram);
+            if (ps.checkError()) throw new IOException("Failed to write histogram log: " + filename);
         }
     }
 }

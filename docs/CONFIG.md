@@ -11,6 +11,7 @@ Complete reference for all configuration parameters with descriptions, defaults,
 - [Load Mode Settings](#load-mode-settings)
 - [Phase Durations](#phase-durations)
 - [Workload Types](#workload-types)
+- [Custom SQL transactions](#custom-sql-transactions)
 - [Parameter Distributions](#parameter-distributions)
 - [Data Generation Settings](#data-generation-settings)
 - [Metrics Configuration](#metrics-configuration)
@@ -370,6 +371,15 @@ workload:
   openLoopMaxConcurrency: 4000  # explicit override; bypasses auto cap
 ```
 
+The open-loop dispatcher uses a bounded queue by default, with capacity equal
+to the worker count. When it fills, new dispatch attempts are rejected and
+reported rather than accumulating indefinitely. This changes overload behavior
+relative to older releases. Set `workload.openLoopQueueCapacity` to a positive
+number to choose a different bound, `0` for the default, or `-1` to explicitly
+restore the legacy unbounded queue (which can exhaust memory). Rejections are
+load-generator saturation, not database errors; inspect the open-loop fields
+in the summary before interpreting throughput and latency.
+
 #### Closed-Loop Mode
 
 **Configuration:**
@@ -640,6 +650,160 @@ olapPercent: 0.80
 ```
 
 ---
+
+## Custom SQL transactions
+
+The legacy CLI supports a trusted `CUSTOM_SQL` workload. Each logical operation
+obtains one connection and runs the named prepared statements in order, then
+commits. A statement error triggers a rollback attempt; rollback errors are
+reported with the original error. Database-specific DDL, transaction-control
+SQL, stored procedures and external side effects may not be transactional. A
+failed commit can have an unknown outcome and is not retried by this workload.
+The load generator can still schedule subsequent operations with the same
+statements and potentially the same parameters, so those operations may
+repeat an effect after an unknown outcome.
+
+SQL is executable code: review the configuration and the target database before
+running it. `bench run`, `sweep` and `overload` require the explicit
+`--allow-custom-sql` command-line flag; an approval in the configuration file
+is ignored. This is not a SQL sandbox or protection against production targets.
+Database and driver error messages may include SQL or values; do not put secrets
+in workload definitions and review logs and reports before sharing.
+
+```yaml
+workload:
+  type: CUSTOM_SQL
+  openLoop: false
+  concurrency: 1
+  warmupSeconds: 0
+  durationSeconds: 30
+  cooldownSeconds: 0
+  seed: 42
+  sql:
+    name: lookup
+    queryTimeoutSeconds: 5
+    statements:
+      - name: find-account
+        sql: "SELECT id FROM accounts WHERE id = ?"
+        parameters:
+          - {type: LONG_UNIFORM, min: 1, max: 10000}
+        capture: {variable: accountId, column: 1}
+      - name: touch-account
+        sql: "UPDATE accounts SET visits = visits + 1 WHERE id = ?"
+        parameters:
+          - {type: LONG_VARIABLE, name: accountId}
+        expectedUpdateCount: 1
+```
+
+`name` and each statement name must be nonempty; statement names must be
+unique. One to 100 statements are allowed, with up to 256 ordered parameters
+per statement. Supported literal types are `STRING`, `LONG`, `DECIMAL`
+(a quoted decimal string), `BOOLEAN`, and `'NULL'` (quote it in YAML; omit its
+value). `LONG_UNIFORM` uses inclusive signed 64-bit `min` and `max` instead of
+`value`, drawing a fresh value for each parameter binding. It uses
+`workload.seed` (default 42); a single-worker run with the same sequence of
+operations reproduces the draws, but concurrent scheduling can change their
+assignment to operations. Draws synchronize on the workload instance; the
+performance impact at high concurrency has not been measured. Parameters are passed to JDBC setters, not
+interpolated into SQL.
+`NULL` uses JDBC `setObject(index, null)` and may require an explicit SQL cast
+depending on the driver. Result-set rows are advanced and discarded without
+materializing their column values. The
+optional `queryTimeoutSeconds` (1–86400) is passed to the JDBC driver per
+statement; enforcement is driver-dependent and it does not bound connection
+acquisition, commit or rollback.
+
+An optional `capture` requires the first result set to contain exactly one row.
+The one-based `column` must be a non-null value convertible by the driver to
+an exact signed 64-bit integer; zero rows, multiple rows, null or fractional or
+out-of-range values fail the operation and trigger rollback. `LONG_VARIABLE`
+parameters can reference only variables captured by an earlier statement.
+Variable names must be unique simple identifiers and are scoped to one
+operation, including under concurrent execution.
+
+An optional `expectedUpdateCount` requires exactly one JDBC update count equal
+to the specified non-negative signed 64-bit integer and no additional results.
+An unexpected count, result set, missing count or additional result fails the
+operation and triggers rollback. It cannot be combined with `capture` on the
+same statement. The JDBC driver must support `getLargeUpdateCount()`. Drivers and databases may
+differ in whether their update count means matched or changed rows; choose
+expectations appropriate for the target.
+Older STRESSAR versions that do not recognize this field reject definitions
+containing it.
+
+An optional `expectedRowCount` requires exactly one result set with the
+specified non-negative signed 64-bit number of rows and no additional results.
+Rows are consumed without materializing values; iteration stops on the first
+extra row. A mismatch or a non-result statement fails the operation and
+triggers rollback. It cannot be combined with `capture` or
+`expectedUpdateCount` on the same statement. The driver must support
+`getLargeUpdateCount()` to detect additional update results, and older
+STRESSAR versions reject definitions containing this field.
+
+Only uniform integer generation and integer result capture are supported;
+conditional steps and per-statement metrics are not. The controller stores and imports/exports
+versioned definitions and can bind them to experiment plan groups, but cannot execute them. To use
+a controller export with the CLI, copy the definition under `workload.sql` and
+provide the rest of the benchmark configuration and explicit approval. Remote
+agent integration is not implemented. Existing workload types are unchanged.
+
+### Weighted SQL transactions
+
+The CLI also supports a trusted `CUSTOM_SQL_MIX` workload, where each logical
+operation selects one named group according to its positive integer weight and
+executes that group's SQL transaction. It requires the same explicit
+`--allow-custom-sql` approval as `CUSTOM_SQL`:
+
+```yaml
+workload:
+  type: CUSTOM_SQL_MIX
+  seed: 42
+  sqlGroups:
+    - name: reads
+      weight: 3
+      sql:
+        name: lookup
+        statements:
+          - name: read
+            sql: "SELECT id FROM accounts WHERE id = 1"
+            expectedRowCount: 1
+    - name: writes
+      weight: 1
+      sql:
+        name: update
+        statements:
+          - name: update
+            sql: "UPDATE accounts SET visits = visits + 1 WHERE id = 1"
+            expectedUpdateCount: 1
+```
+
+Provide 1–100 groups with unique nonempty names and weights whose sum fits a
+positive signed 64-bit integer. Each nested `sql` uses the same validation,
+parameters, capture and transaction rules as `CUSTOM_SQL`. An operation
+selects exactly one group; its statements share one connection and commit or
+roll back together. SQL and driver errors may expose SQL or values. Treat all
+groups as trusted executable code, and do not put secrets in them.
+
+The selection and each group's parameter generator use separate streams
+derived from `workload.seed`. A single worker reproduces the selection sequence
+for the same seed; concurrent scheduling changes which operations receive
+particular selections and draws. Selection and per-group parameter generation
+use locks with unmeasured overhead. Aggregate and per-group metrics report
+logical operations, not individual SQL statement rates; see `docs/METRICS.md`
+for the group output and limitations. The controller
+can preview a CLI workload fragment from a captured configuration (see
+`docs/analysis/controller.md`), but cannot run it.
+
+Embedding code can cast a factory-created SQL mix workload to `MutableSqlMix`
+and use `getMix()` and `updateMix(expectedVersion, weights)` to atomically
+replace all group weights. The initial version is zero; stale versions fail.
+Updates require every group, allow zero to disable a group, and require a
+positive total that fits a signed 64-bit integer. Existing selections and
+transactions continue; later selections see the new weights without restarting
+workers. The configuration and group result report retain the original
+weights, not a timeline of updates. This local API is not exposed by the CLI,
+controller or agents, and has no persistent audit or distributed synchronization;
+it must not be used as evidence of a reproducible experiment timeline.
 
 ## Parameter Distributions
 

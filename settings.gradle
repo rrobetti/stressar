@@ -1,1 +1,3 @@
 rootProject.name = 'stressar'
+include 'controller'
+include 'plan-format'

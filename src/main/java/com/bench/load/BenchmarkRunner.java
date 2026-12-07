@@ -4,11 +4,14 @@ import com.bench.config.BenchmarkConfig;
 import com.bench.config.ConnectionProvider;
 import com.bench.config.ConnectionProviderFactory;
 import com.bench.config.OjpProvider;
+import com.bench.config.WorkloadConfig;
+import com.bench.metrics.LatencyRecorder;
 import com.bench.metrics.MetricsCollector;
 import com.bench.metrics.MetricsSnapshot;
 import com.bench.metrics.SummaryWriter;
 import com.bench.metrics.SystemMetricsCollector;
 import com.bench.metrics.TimeseriesWriter;
+import com.bench.metrics.SqlGroupMetricsWriter;
 import com.bench.workloads.Workload;
 import com.bench.workloads.WorkloadFactory;
 import org.slf4j.Logger;
@@ -20,11 +23,11 @@ import java.nio.file.Paths;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Orchestrates a benchmark run with warmup, steady-state, and cooldown phases.
@@ -44,6 +47,7 @@ public class BenchmarkRunner {
      * Run the benchmark.
      */
     public void run() throws Exception {
+        config.requireCustomSqlApproval();
         // Create output directory
         Path outputPath = Paths.get(outputDir);
         Files.createDirectories(outputPath);
@@ -78,7 +82,8 @@ public class BenchmarkRunner {
                 long shutdownAwaitMs = (long) connectionTimeoutMs + 5_000L;
                 trueOpenLoop = new TrueOpenLoopLoadGenerator(workload, metrics, intervalMetrics,
                                                              config.getWorkload().getTargetRps(),
-                                                             numWorkers, shutdownAwaitMs);
+                                                             numWorkers, shutdownAwaitMs,
+                                                             config.getWorkload().getOpenLoopQueueCapacity());
                 loadGen = trueOpenLoop;
                 logger.info("Load mode: true open-loop (absolute time-based), target RPS: {}, "
                         + "workers: {} (override: {}, connectionTimeoutMs: {}, shutdownAwaitMs: {})",
@@ -99,58 +104,22 @@ public class BenchmarkRunner {
             Double appCpuMedian;
             Long gcPauseMsTotal;
             MetricsSnapshot finalSnapshot = null;
+            Map<String, MetricsSnapshot> finalGroups = new HashMap<>();
 
             try (TimeseriesWriter timeseriesWriter = new TimeseriesWriter(
                     Paths.get(outputDir, "timeseries.csv").toString())) {
 
-                List<MetricsSnapshot> intervalSnapshots = new ArrayList<>();
+                Object phaseLock = new Object();
                 try (MetricsSchedulerHandle metricsScheduler = new MetricsSchedulerHandle()) {
                     // Capture metrics at regular intervals
                     metricsScheduler.scheduled().scheduleAtFixedRate(() -> {
-                        try {
-                            // Get snapshot of interval metrics (includes per-interval histogram)
-                            MetricsSnapshot intervalSnapshot = intervalMetrics.getSnapshot();
-
-                            // Also get cumulative snapshot for counting
-                            MetricsSnapshot cumulativeSnapshot = metrics.getSnapshot();
-                            intervalSnapshots.add(cumulativeSnapshot);
-
-                            long intervalStart = intervalSnapshots.size() > 1
-                                    ? intervalSnapshots.get(intervalSnapshots.size() - 2).getTimestampMs()
-                                    : metrics.getStartTimeMs();
-
-                            double intervalSeconds = (cumulativeSnapshot.getTimestampMs() - intervalStart) / 1000.0;
-                            double intervalAttemptedRps = 0;
-                            double intervalAchievedRps = 0;
-
-                            if (intervalSnapshots.size() > 1) {
-                                MetricsSnapshot prev = intervalSnapshots.get(intervalSnapshots.size() - 2);
-                                long attemptedDelta = cumulativeSnapshot.getAttemptedRequests() - prev.getAttemptedRequests();
-                                long completedDelta = cumulativeSnapshot.getCompletedRequests() - prev.getCompletedRequests();
-                                intervalAttemptedRps = attemptedDelta / intervalSeconds;
-                                intervalAchievedRps = completedDelta / intervalSeconds;
+                        synchronized (phaseLock) {
+                            try {
+                                MetricsSnapshot intervalSnapshot = loadGen.currentMetrics().interval.getSnapshotAndReset();
+                                timeseriesWriter.writeInterval(intervalSnapshot);
+                            } catch (Exception e) {
+                                logger.error("Error collecting interval metrics", e);
                             }
-
-                            long intervalErrors = intervalSnapshots.size() > 1 ? cumulativeSnapshot.getErrors()
-                                    - intervalSnapshots.get(intervalSnapshots.size() - 2).getErrors() : 0;
-
-                            // FIXED: Use per-interval histogram percentiles, not cumulative
-                            timeseriesWriter.writeRow(
-                                    cumulativeSnapshot.getTimestampMs(),
-                                    intervalAttemptedRps,
-                                    intervalAchievedRps,
-                                    intervalErrors,
-                                    intervalSnapshot.getP50(), // Per-interval percentiles
-                                    intervalSnapshot.getP95(),
-                                    intervalSnapshot.getP99(),
-                                    intervalSnapshot.getP999(),
-                                    intervalSnapshot.getMax());
-
-                            // Reset interval metrics for next window
-                            intervalMetrics.reset();
-
-                        } catch (Exception e) {
-                            logger.error("Error collecting interval metrics", e);
                         }
                     }, config.getMetricsIntervalSeconds(), config.getMetricsIntervalSeconds(), TimeUnit.SECONDS);
 
@@ -160,18 +129,11 @@ public class BenchmarkRunner {
                         loadGen.start();
                         Thread.sleep(warmupSec * 1000L);
 
-                        // Reset metrics after warmup: counters and the start-time clock so that
-                        // elapsed-time / RPS calculations reflect the steady-state window only.
-                        metrics.reset();
-                        intervalMetrics.reset();
-                        // Clear interval snapshot history so delta calculations don't mix
-                        // warmup and steady-state counts, which would produce negative RPS.
-                        intervalSnapshots.clear();
-                        // Reset open-loop diagnostic counters for the same reason.
-                        if (trueOpenLoop != null) {
-                            trueOpenLoop.resetAtWarmupEnd();
+                        // Keep warmup operations attached to their original collectors.
+                        synchronized (phaseLock) {
+                            loadGen.beginMeasurement();
                         }
-                        logger.info("Warmup complete, metrics reset");
+                        logger.info("Warmup complete, measurement started");
                     } else {
                         loadGen.start();
                     }
@@ -189,7 +151,9 @@ public class BenchmarkRunner {
                         // Capture metrics immediately after load stops so that elapsedSeconds
                         // reflects only the measurement window (durationSec + drain overhead),
                         // not the cooldown or scheduler-shutdown overhead that follows.
-                        finalSnapshot = metrics.getSnapshot();
+                        finalSnapshot = loadGen.currentMetrics().cumulative.getSnapshot();
+                        loadGen.currentMetrics().groups.forEach((name, collector) ->
+                                finalGroups.put(name, collector.getSnapshot()));
 
                         // Cooldown phase
                         if (cooldownSec > 0) {
@@ -229,6 +193,12 @@ public class BenchmarkRunner {
             if (trueOpenLoop != null) {
                 runInfo.openLoopAttemptedOps = trueOpenLoop.getAttemptedOps();
                 runInfo.openLoopMissedOpportunities = trueOpenLoop.getMissedOpportunities();
+                runInfo.openLoopRejectedOps = trueOpenLoop.getRejectedOps();
+                runInfo.openLoopCancelledQueuedOps = trueOpenLoop.getCancelledQueuedOps();
+                runInfo.openLoopIncompleteActiveOps = trueOpenLoop.getIncompleteActiveOps();
+                runInfo.openLoopQueueCapacity = trueOpenLoop.getQueueCapacity();
+                runInfo.openLoopStartedOps = trueOpenLoop.getStartedOps();
+                runInfo.openLoopWorkerQueueDelayMs = trueOpenLoop.getWorkerQueueDelayNanos() / 1_000_000.0;
                 runInfo.openLoopSchedulingDelayMs = trueOpenLoop.getSchedulingDelaysNanos() / 1_000_000.0;
             }
 
@@ -251,9 +221,14 @@ public class BenchmarkRunner {
             summaryWriter.writeSummary(Paths.get(outputDir, "summary.json").toString(), summary);
 
             // Export HDR histogram
-            metrics.getLatencyRecorder().exportToLog(
+            LatencyRecorder.exportHistogramToLog(finalSnapshot.copyLatencyHistogram(),
                     Paths.get(outputDir, "hdr.hlog").toString(),
                     steadyStateStart);
+
+            if (config.getWorkload().getType() == WorkloadConfig.WorkloadType.CUSTOM_SQL_MIX) {
+                SqlGroupMetricsWriter.write(outputPath, config.getWorkload().getSqlGroups(), finalGroups,
+                        finalSnapshot.getStartTimeMs(), finalSnapshot.getTimestampMs());
+            }
 
             logger.info("=== Benchmark complete ===");
             if (logger.isInfoEnabled()) {

@@ -70,7 +70,7 @@ separately as the *scheduling delay* metric (see §4).
 flowchart LR
     subgraph BenchJVM ["Bench JVM (per replica)"]
         WT["Worker Thread\nexecuteWorkload()\nrecordSuccess / recordError"]
-        IS["Interval Sampler\nevery N seconds\ngetSnapshot → reset"]
+        IS["Interval Sampler\nevery N seconds\nsnapshot and reset"]
         SC["SystemMetricsCollector\nevery 5 s\nCPU% + GC pause"]
     end
 
@@ -102,16 +102,29 @@ flowchart LR
     PC --> PM
 ```
 
-There are **two** `MetricsCollector` instances running in parallel inside each bench JVM:
+Each phase uses a pair of `MetricsCollector` instances inside the bench JVM:
 
 | Collector | Purpose | Reset cadence |
 |-----------|---------|---------------|
-| `metrics` (cumulative) | Tracks totals from warmup-reset onwards; used for `summary.json`. | After warmup phase. |
-| `intervalMetrics` (interval) | Tracks per-sampling-window values; used for `timeseries.csv` percentiles. | After every row is written. |
+| Cumulative | Tracks totals for its phase; measurement is used for `summary.json`. | Replaced at the warmup boundary. |
+| Interval | Tracks per-sampling-window values for `timeseries.csv` counters and percentiles. | Atomically with each interval snapshot; replaced at the warmup boundary. |
 
-Using a per-interval histogram guarantees that `p99` in row *N* of the CSV reflects
-only requests completed in that specific second, not a diluted value across the whole
-run. The cumulative histogram in `hdr.hlog` represents the entire steady-state phase.
+Per-interval percentiles describe completions recorded in that sampling window,
+not the cumulative run. Sampling windows need not be exactly one second. The
+final `hdr.hlog` is exported from the same captured histogram as `summary.json`.
+Operations retain their phase's collector pair across the warmup boundary:
+closed-loop operations select it when they start; true open-loop operations
+select it at dispatch, before entering the worker queue. Warmup operations that
+finish after the boundary are excluded from measurement. Their late completions
+are not included in subsequent timeseries rows. The unfinished warmup interval
+is discarded at the boundary, and rows do not identify their phase.
+Each row's counters and percentiles come from one interval snapshot; the
+cumulative collector is updated separately, so a row and the final cumulative
+snapshot need not align exactly. Snapshot copying pauses metric recording briefly
+and its overhead has not been quantified. Phase selection and open-loop task
+context tracking also add unmeasured per-operation overhead. Custom generator
+subclasses writing directly to the original protected collectors bypass phase
+attribution.
 
 The sampling interval is controlled by `metricsIntervalSeconds` (default: **1 second**).
 
@@ -121,26 +134,66 @@ Source: `BenchmarkRunner.java`, lines 80–133.
 
 ## 3. Output Files
 
+### SQL mix group results
+
+For `CUSTOM_SQL_MIX`, `sql-groups.json` contains each configured group in
+configuration order, its initial weight, measurement-phase attempts, successes,
+failures, incomplete operations, error counts by type, and successful-operation
+latency percentiles and mean in milliseconds. Failed operations contribute to
+failure counts but not successful latency histograms. An unselected group has
+zero counts; percentiles and `histogramFile` are null when there are no
+successful operations. The report omits error messages, but group names can
+contain sensitive text.
+
+Attempted, successful and failed RPS divide their counts by the aggregate
+measurement duration (including shutdown drain); rates are null for a
+nonpositive duration. They are run-wide averages, not per-interval rates.
+
+The manifest names one `sql-group-NNN.hdr` HDR log per group with successful
+samples. These use the same microsecond units and histogram format as `hdr.hlog`.
+They use a different extension to avoid being accidentally included alongside
+the aggregate in existing `.hlog` scans. Use the manifest, not directory
+listing, to identify current group files when reusing an output directory.
+There is no automatic cross-replica group aggregation yet: merge compatible raw
+histograms, never average percentiles, and match the corresponding group and
+configuration across replicas. Aggregate `summary.json` and `hdr.hlog` remain
+unchanged.
+
+Group attribution follows the same phase selection as aggregate operations.
+The group is selected on worker execution, not when an open-loop operation is
+queued; rejected and cancelled queued operations therefore have no group.
+Group and aggregate snapshots are captured separately, so a worker still
+running after forced shutdown can cause their counts to differ; `incomplete`
+counts attempts recorded without a result at that group's snapshot time.
+Counts and percentiles are per logical SQL transaction, not per statement.
+There are no group timeseries, synchronized distributed measurements, dynamic
+mix update timeline or group-level rate updates. Each group is initialized lazily,
+inside the first operation's latency clock, and recording and histogram
+allocation add unmeasured overhead.
+
 ### timeseries.csv
 
-Written in real-time during the **steady-state phase only** (warmup and cooldown
-are excluded).
+Written in real time while the scheduler runs, including potentially during
+warmup and cooldown. Rows do not currently identify the phase.
 
 | Column | Unit | Source |
 |--------|------|--------|
 | `timestamp_iso` | ISO 8601 UTC | Wall clock at time of snapshot |
-| `attempted_rps` | req/s | Δ(attempted) ÷ Δt since last row |
-| `achieved_rps` | req/s | Δ(completed) ÷ Δt since last row |
-| `errors` | count | Δ(errors) in this interval |
+| `attempted_rps` | req/s | interval attempts ÷ interval duration |
+| `achieved_rps` | req/s | interval successful completions ÷ interval duration |
+| `errors` | count | failures recorded in this interval |
 | `p50_ms` | ms | HdrHistogram p50 — **interval only** |
 | `p95_ms` | ms | HdrHistogram p95 — **interval only** |
 | `p99_ms` | ms | HdrHistogram p99 — **interval only** |
 | `p999_ms` | ms | HdrHistogram p99.9 — **interval only** |
 | `max_ms` | ms | HdrHistogram max — **interval only** |
 
-> Percentiles are derived from the **per-interval histogram** that is reset after
-> every row. This prevents percentiles from converging toward a run-average over
+> Percentiles are derived from the **per-interval histogram** captured and reset
+> together before writing each row. This prevents percentiles from converging toward a run-average over
 > time and allows transient spikes to be visible.
+> Rates are zero if the wall-clock interval duration is nonpositive. The first
+> row after an interval reset uses the actual interval counts, rather than a
+> zero baseline.
 
 File size: ≈ 100–150 bytes/row → ≈ 60–90 KB for a 600 s run per instance.
 
@@ -149,8 +202,8 @@ File size: ≈ 100–150 bytes/row → ≈ 60–90 KB for a 600 s run per instan
 ### summary.json
 
 Written once at the end of each `bench run` invocation. Contains the aggregate
-view of the entire steady-state phase (warmup excluded, cooldown included up to
-the moment the load generator is stopped).
+view for operations assigned to measurement through the moment the load
+generator is stopped, including drain time but excluding cooldown.
 
 Key fields:
 
@@ -174,8 +227,14 @@ queueDepthMax                   — peak connection-pool queue depth (optional)
 **Open-loop–specific fields** (present when `openLoop: true`):
 
 ```
-runInfo.openLoopAttemptedOps         — total operations submitted by dispatcher
+runInfo.openLoopAttemptedOps         — dispatcher attempts, including rejected attempts
 runInfo.openLoopMissedOpportunities  — send slots skipped because system fell behind
+runInfo.openLoopRejectedOps          — attempts rejected by the saturated worker queue
+runInfo.openLoopCancelledQueuedOps   — queued operations discarded during forced shutdown
+runInfo.openLoopIncompleteActiveOps  — active workers remaining after forced shutdown
+runInfo.openLoopQueueCapacity        — queue capacity; -1 means legacy unbounded mode
+runInfo.openLoopStartedOps           — operations that reached a worker
+runInfo.openLoopWorkerQueueDelayMs    — cumulative time from submission to worker start
 runInfo.openLoopSchedulingDelayMs    — cumulative dispatcher scheduling delay in ms
 ```
 
@@ -195,8 +254,9 @@ Source: `SummaryWriter.java`, `MetricsSnapshot.java`.
 
 ### hdr.hlog
 
-An HdrHistogram log file covering the entire steady-state phase. Values are stored
-in **microseconds** (1 µs resolution, 3 significant digits).
+An HdrHistogram log file from the final post-warmup snapshot, including drain
+time and subject to the phase-boundary limitations below. Values are stored in
+**microseconds** (1 µs resolution, 3 significant digits).
 
 The file can be analysed offline with standard HdrHistogram tooling:
 
@@ -271,8 +331,14 @@ These fields appear in `summary.json > runInfo` when `openLoop: true`.
 
 | Field | Description |
 |-------|-------------|
-| `openLoopAttemptedOps` | Total send-slots the dispatcher processed. |
+| `openLoopAttemptedOps` | Total send-slots the dispatcher processed, including queue rejections. |
 | `openLoopMissedOpportunities` | Send-slots skipped because `System.nanoTime()` was already past the scheduled send time by more than one interval. A non-zero value means the system is over capacity. |
+| `openLoopRejectedOps` | Dispatch attempts rejected because the worker queue was full; distinct from database errors and missed scheduling opportunities. |
+| `openLoopCancelledQueuedOps` | Queued operations discarded when the shutdown drain timeout expired, including warmup operations. |
+| `openLoopIncompleteActiveOps` | Approximate active worker count across phases after forced shutdown and an additional one-second wait. A nonzero value means work remains active and the final measurement may be incomplete or still change. |
+| `openLoopQueueCapacity` | Maximum pending operations, or -1 in explicitly selected legacy unbounded mode. |
+| `openLoopStartedOps` | Operations that began execution on a worker. |
+| `openLoopWorkerQueueDelayMs` | Sum of submission-to-worker-start delays for started operations, including thread startup overhead. |
 | `openLoopSchedulingDelayMs` | Cumulative sum of how many nanoseconds late each dispatch was (divided by 1,000,000 for ms). Captures OS and JVM scheduling jitter. |
 
 The dispatcher uses **absolute time-based scheduling** (`nextSendTimeNanos += intervalNanos`).
@@ -281,6 +347,19 @@ issues a burst of catch-up requests. This is critical for correct open-loop
 measurement.
 
 Source: `TrueOpenLoopLoadGenerator.java`.
+
+Dispatch attempts, scheduling delays, missed opportunities, rejections, worker
+starts and queue delays are attributed to the phase selected at dispatch.
+Shutdown cancellation and incomplete-active counts cover **all** phases so
+that lingering warmup work is not hidden; they must not be interpreted as
+measurement-only counts. The legacy `resetAtWarmupEnd()` method resets
+diagnostic counters in place and cannot isolate queued or in-flight work;
+the benchmark runner instead switches phases without calling it.
+
+The open-loop generator also exposes a version-checked local Java rate-update
+method. The dispatcher applies it on a subsequent iteration without restarting
+workers or clearing queued operations. This is not yet a controller or remote
+agent feature, and the current runner does not record an update timeline.
 
 ---
 
@@ -483,8 +562,11 @@ hardware detection).
 ## 8. Multi-Replica Aggregation
 
 When 16 bench JVM replicas run in parallel, each writes its own
-`instance_N/summary.json` and `instance_N/hdr.hlog`. Running `bench aggregate`
-or `ansible/scripts/generate_report.sh` combines them.
+`instance_N/summary.json` and `instance_N/hdr.hlog`; Ansible uses `replica-N`
+directories. Running `bench aggregate` or `ansible/scripts/generate_report.sh`
+combines them. The report script requires the built bench distribution and
+rejects incomplete or incompatible replica results rather than estimating
+percentiles. It does not verify that measurement windows overlap.
 
 **Correct aggregation for histograms:**
 `HistogramAggregator.aggregateHistogramLogs()` merges HDR logs by **adding
@@ -503,11 +585,11 @@ Source: `HistogramAggregator.java`, `ansible/scripts/generate_report.sh`.
 
 | # | Issue | Impact |
 |---|-------|--------|
-| 1 | **Latency clock starts at actual send, not scheduled time.** The gap between when the dispatcher submitted a task and when the worker thread actually started it is not included in the per-operation latency. This gap is tracked as `openLoopSchedulingDelayMs` in aggregate but not per-operation. | Reported latencies may understate end-to-end response time under heavy contention for worker threads. |
+| 1 | **Latency clock starts at worker execution, not scheduled time.** Worker queue delay is separately reported in aggregate as `openLoopWorkerQueueDelayMs`, not included in latency percentiles. Dispatcher scheduling delay is a different measurement. | Reported latencies may understate end-to-end response time under heavy contention for worker threads. |
 | 2 | **No cross-replica clock synchronisation.** Each bench JVM uses its own `System.currentTimeMillis()` for `timestamp_iso`. Merging timeseries from different machines assumes clocks are within NTP-synchronised bounds (≤ 10 ms drift). | Timeseries from LG-1 and LG-2 may have small timestamp offsets. |
 | 3 | **`appRssMedian` schema field is not populated and misleading for OJP.** Java holds memory from the OS after GC; OS RSS overstates live heap. The field is retained in the schema for non-JVM SUTs. For OJP, use `heap_used_mb` from the `jstat` side-car CSV (§5). | RSS would have been 2–5× the actual live heap for OJP. |
 | 4 | **OJP server-side pool occupancy and queue depth not yet collected.** These require OJP to expose a management API or JMX MBean. | Cannot directly observe server-side back-pressure without OJP instrumentation. |
-| 5 | **HDR histogram highest trackable value is 60 s.** Latencies above 60,000 ms are clamped to the max bucket. | Extremely high tail values during catastrophic saturation are reported as 60,000 ms instead of their true value. |
+| 5 | **HDR histogram highest trackable value is 600 s.** Latencies above 600,000 ms are clamped to the max bucket. | Extremely high tail values during catastrophic saturation are reported at the configured maximum instead of their true value. |
 
 See [TECHNICAL_ANALYSIS.md](TECHNICAL_ANALYSIS.md) for the full 30-question
 correctness analysis of the load model and measurement methodology.

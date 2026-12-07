@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STRESSAR test plans</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body class="bg-body-tertiary">
+<div id="app-header"></div>
+<main class="container-fluid px-3 px-lg-4 py-4">
+  <h1 class="h2">Test plans</h1>
+  <p class="text-body-secondary mb-4">Define and exchange open-loop plans. Controller execution is not yet supported.</p>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <section class="card border-0 shadow-sm mb-4"><div class="card-body p-3 p-lg-4">
+    <h2 class="h5">Saved plans</h2>
+    <div class="table-responsive"><table class="table table-hover align-middle"><thead class="table-light"><tr><th scope="col">Name</th><th scope="col">Duration</th><th scope="col">Actions</th></tr></thead><tbody id="plans"></tbody></table></div>
+    <label for="import" class="form-label">Import JSON or YAML</label>
+    <input id="import" type="file" accept=".json,.yaml,.yml" class="form-control">
+  </div></section>
+  <section class="card border-0 shadow-sm"><div class="card-body p-3 p-lg-4">
+    <h2 class="h5" id="editor-title">New plan</h2>
+    <form id="plan-form">
+      <label for="name" class="form-label">Name</label>
+      <input id="name" class="form-control mb-2" maxlength="1024" required>
+      <label for="description" class="form-label">Description (optional)</label>
+      <textarea id="description" class="form-control mb-3"></textarea>
+      <h3 class="h5">Workload groups</h3>
+      <p>Weights are relative. Define the actual workloads separately when execution becomes available.</p>
+      <div id="groups"></div>
+      <button type="button" class="btn btn-outline-secondary mb-3" id="add-group">Add group</button>
+      <h3 class="h5">Steps</h3>
+      <p>Target is logical operations per second. Warmup is distinct from measurement.</p>
+      <div id="steps"></div>
+      <button type="button" class="btn btn-outline-secondary mb-3" id="add-step">Add step</button>
+      <p id="duration"></p>
+      <button type="submit" class="btn btn-primary">Save plan</button>
+      <button type="button" class="btn btn-outline-secondary" id="new-plan">Clear editor</button>
+    </form>
+  </div></section>
+</main>
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/layout.js"></script>
+<script src="/plans.js"></script>
+</body>
+</html>

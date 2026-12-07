@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STRESSAR experiments</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body class="bg-body-tertiary">
+<div id="app-header"></div>
+<main class="container-fluid px-3 px-lg-4 py-4">
+  <h1 class="h2">Experiments</h1>
+  <p class="text-body-secondary mb-4">Save a plan and ordered environment references together, then optionally capture their current configuration. Snapshots are not executions or portable exports. Execution, reservations, compatibility checks and comparison are not yet supported; saving or capturing does not run anything.</p>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <section class="card border-0 shadow-sm mb-4"><div class="card-body p-3 p-lg-4">
+    <h2 class="h5">Saved experiments</h2>
+    <div class="table-responsive"><table class="table table-hover align-middle"><thead class="table-light"><tr><th scope="col">Name</th><th scope="col">Plan</th><th scope="col">Environments</th><th scope="col">Actions</th></tr></thead><tbody id="experiments"></tbody></table></div>
+  </div></section>
+  <section id="binding-section" class="card border-0 shadow-sm mb-4 d-none"><div class="card-body p-3 p-lg-4">
+    <h2 class="h5" id="binding-title">SQL group bindings</h2>
+    <p>Bind groups to saved SQL definitions. Unbound groups are allowed. Bindings do not approve or execute SQL; no groups can run from the controller yet.</p>
+    <form id="binding-form">
+      <div id="binding-rows"></div>
+      <button type="submit" class="btn btn-primary">Save SQL bindings</button>
+      <button type="button" id="close-bindings" class="btn btn-outline-secondary">Close</button>
+    </form>
+  </div></section>
+  <section class="card border-0 shadow-sm mb-4"><div class="card-body p-3 p-lg-4">
+    <h2 class="h5">Configuration snapshots</h2>
+    <p>Snapshots retain local machine targets, descriptions and bound SQL; do not share them without review. They remain after their experiment is deleted.</p>
+    <div class="table-responsive"><table class="table table-hover align-middle"><thead class="table-light"><tr><th scope="col">Experiment</th><th scope="col">Captured at (UTC)</th><th scope="col">Actions</th></tr></thead><tbody id="snapshots"></tbody></table></div>
+  </div></section>
+  <section class="card border-0 shadow-sm"><div class="card-body p-3 p-lg-4">
+    <h2 class="h5" id="editor-title">New experiment</h2>
+    <form id="experiment-form">
+      <label class="form-label" for="name">Name</label>
+      <input id="name" class="form-control mb-2" maxlength="120" required>
+      <label class="form-label" for="description">Description (optional)</label>
+      <textarea id="description" class="form-control mb-2" maxlength="4096"></textarea>
+      <label class="form-label" for="plan">Plan</label>
+      <select id="plan" class="form-select mb-2" required></select>
+      <label class="form-label" for="environment">Environment</label>
+      <div class="input-group mb-2">
+        <select id="environment" class="form-select"></select>
+        <button id="add-environment" type="button" class="btn btn-outline-secondary">Add environment</button>
+      </div>
+      <h3 class="h5">Selected environments</h3>
+      <ol id="selected-environments"></ol>
+      <button id="save" type="submit" class="btn btn-primary" disabled>Save experiment</button>
+      <button id="new" type="button" class="btn btn-outline-secondary">Clear editor</button>
+    </form>
+  </div></section>
+</main>
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/layout.js"></script>
+<script src="/experiments.js"></script>
+</body>
+</html>

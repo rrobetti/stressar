@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STRESSAR environments</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+</head>
+<body class="bg-body-tertiary">
+<div id="app-header"></div>
+<main class="container-fluid px-3 px-lg-4 py-4">
+  <h1 class="h2">Environments</h1>
+  <p class="text-body-secondary mb-4">Define component assignments and directed links. These definitions do not provision software, check compatibility, or execute experiments. Portable exports replace machine IDs with roles. Do not enter credentials or secrets in any text fields.</p>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+  <section id="inventory-preview" class="card border-0 shadow-sm mb-4 d-none" aria-live="polite">
+    <div class="card-body">
+      <h2 class="h5" id="inventory-preview-title">Ansible inventory preview</h2>
+      <p>Review only. This is not a provisioning plan and is not guaranteed safe or complete.</p>
+      <ul id="inventory-preview-warnings"></ul>
+      <pre id="inventory-preview-content" class="bg-body-tertiary p-3 overflow-auto"></pre>
+    </div>
+  </section>
+  <section class="card border-0 shadow-sm mb-4"><div class="card-body p-3 p-lg-4">
+  <h2 class="h5">Saved environments</h2>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="table-light"><tr><th scope="col">Name</th><th scope="col">Components</th><th scope="col">Actions</th></tr></thead>
+      <tbody id="environments"></tbody>
+    </table>
+  </div>
+  <button type="button" class="btn btn-outline-primary mb-3" id="new">New environment</button>
+  <div class="mb-3">
+    <label class="form-label" for="import-file">Import portable JSON or YAML</label>
+    <input id="import-file" class="form-control" type="file" accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml">
+  </div>
+  </div></section>
+  <section class="card border-0 shadow-sm mb-4"><div class="card-body p-3 p-lg-4">
+  <form id="import-form" class="d-none mb-4">
+    <h2 class="h5">Map machine roles</h2>
+    <p>Map each role to a different registered machine. Components sharing a role remain colocated.</p>
+    <div id="role-mappings"></div>
+    <button class="btn btn-primary" type="submit">Import environment</button>
+  </form>
+  <form id="environment-form">
+    <h2 class="h5" id="editor-title">New environment</h2>
+    <div class="mb-3"><label class="form-label" for="name">Name</label><input id="name" class="form-control" maxlength="120" required></div>
+    <div class="mb-3"><label class="form-label" for="description">Description (no secrets)</label><textarea id="description" class="form-control" maxlength="4096"></textarea></div>
+    <h3 class="h5">Components</h3>
+    <p>Each component ID must be unique. Versions are informational only.</p>
+    <div id="assignments"></div>
+    <button type="button" id="add-assignment" class="btn btn-outline-secondary mb-3">Add component</button>
+    <h3 class="h5">Links</h3>
+    <p>Link component IDs from source to destination.</p>
+    <div id="links"></div>
+    <button type="button" id="add-link" class="btn btn-outline-secondary mb-3">Add link</button>
+    <div><button class="btn btn-primary" type="submit">Save environment</button></div>
+  </form>
+  </div></section>
+  <section class="card border-0 shadow-sm"><div class="card-body p-3 p-lg-4">
+    <h2 class="h5">Topology preview</h2>
+    <p>Shows the current editor contents, not verified connectivity or compatibility. Drag nodes or zoom to explore.</p>
+    <div id="topology-warning" class="alert alert-warning d-none" role="status"></div>
+    <div id="topology" role="img" aria-label="Topology preview of component assignments and directed links" style="width: 100%; height: 420px"></div>
+    <h3 class="h5">Topology text alternative</h3>
+    <ul id="topology-text"></ul>
+  </div></section>
+</main>
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/layout.js"></script>
+<script src="/webjars/echarts/5.6.0/dist/echarts.min.js"></script>
+<script src="/environments.js"></script>
+</body>
+</html>
