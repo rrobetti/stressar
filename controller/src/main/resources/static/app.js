@@ -135,7 +135,7 @@ $(function () {
                 row.append($('<td>').text(reservation
                     ? 'Reserved by ' + reservation.actor + ': ' + reservation.purpose + ' (' + reservation.createdAt + ')'
                     : 'Unreserved'));
-                const actions = $('<td>');
+                const actions = $('<div class="d-flex flex-wrap gap-1">');
                 if (reservation) {
                     $('<button type="button" class="btn btn-sm btn-outline-warning me-1">Release</button>').on('click', function () {
                         if (!window.confirm('Release this machine reservation?')) return;
@@ -244,7 +244,7 @@ $(function () {
                             $('#discovery').addClass('d-none'); loadMachines();
                         }).fail(showError);
                 }).appendTo(actions);
-                row.append(actions).appendTo(table);
+                row.append($('<td>').append(actions)).appendTo(table);
             });
         }).fail(function (xhr) { if (generation === loadGeneration) showError(xhr); });
     }
