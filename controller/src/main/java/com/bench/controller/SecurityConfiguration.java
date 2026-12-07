@@ -34,8 +34,10 @@ class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain security(HttpSecurity http) throws Exception {
-        return http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
-                .formLogin(Customizer.withDefaults())
+        return http.authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/login", "/webjars/bootstrap/5.3.8/css/bootstrap.min.css").permitAll()
+                        .anyRequest().authenticated())
+                .formLogin(form -> form.loginPage("/login").permitAll())
                 .httpBasic(Customizer.withDefaults())
                 .build();
     }

@@ -7,25 +7,7 @@
   <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
 </head>
 <body class="bg-body-tertiary">
-<header class="bg-dark text-white">
-  <div class="container-fluid px-3 px-lg-4 py-3 d-flex align-items-center justify-content-between gap-3">
-    <a class="navbar-brand fw-bold fs-4 text-white" href="/">STRESSAR</a>
-    <button id="logout" class="btn btn-outline-light btn-sm" type="button">Sign out</button>
-  </div>
-</header>
-<nav class="bg-white border-bottom" aria-label="Main navigation">
-  <div class="container-fluid px-3 px-lg-4">
-    <div class="nav nav-underline flex-nowrap overflow-auto">
-      <a class="nav-link active" aria-current="page" href="/">Machines</a>
-      <a class="nav-link" href="/environments.html">Environments</a>
-      <a class="nav-link" href="/components.html">Components</a>
-      <a class="nav-link" href="/plans.html">Test plans</a>
-      <a class="nav-link" href="/sql-workloads.html">SQL workloads</a>
-      <a class="nav-link" href="/experiments.html">Experiments</a>
-      <a class="nav-link" href="/monitoring.html">Monitoring</a>
-    </div>
-  </div>
-</nav>
+<div id="app-header"></div>
 <main class="container-fluid px-3 px-lg-4 py-4">
   <div class="mb-4">
     <h1 class="h2 mb-1">Machine inventory</h1>
@@ -90,6 +72,7 @@
   </section>
 </main>
 <script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/layout.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

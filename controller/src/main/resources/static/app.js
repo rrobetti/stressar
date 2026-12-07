@@ -250,10 +250,6 @@ $(function () {
     }
 
     $('#cancel').on('click', resetForm);
-    $('#logout').on('click', function () {
-        $.ajax({url: '/logout', method: 'POST', headers: {[csrf.headerName]: csrf.token}})
-            .done(function () { window.location.assign('/login?logout'); }).fail(showError);
-    });
     $('#machine-form').on('submit', function (event) {
         event.preventDefault();
         error.addClass('d-none');
