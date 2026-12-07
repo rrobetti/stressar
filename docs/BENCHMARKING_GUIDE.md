@@ -286,7 +286,7 @@ to 8 GB and document this deviation.
 
 ### 3.1 Build the Benchmark Tool
 
-> **Prerequisites:** [Java 11+](install/JAVA.md) must be installed. Gradle is downloaded
+> **Prerequisites:** [JDK 25](install/JAVA.md) must be installed to build. Gradle is downloaded
 > automatically by the `./gradlew` wrapper — see [install/GRADLE.md](install/GRADLE.md).
 
 On LG-1 and LG-2 (run the same commands on both machines):

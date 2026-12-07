@@ -33,7 +33,7 @@ public class ExampleProvider implements ComponentProvider {
 }
 ```
 
-Compile against `controller/build/libs/controller-plain.jar` using Java 21 and
+Compile against `controller/build/libs/controller-plain.jar` using Java 25 and
 package the class in a JAR containing
 `META-INF/services/com.bench.controller.spi.ComponentProvider` with the line
 `example.ExampleProvider`. The provider needs a public no-argument constructor.

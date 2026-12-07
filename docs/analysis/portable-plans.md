@@ -22,6 +22,5 @@ provisioning is provided by this feature. A valid plan does not guarantee that
 the referenced groups exist or that the plan can be executed. The schema must be
 extended with explicit migrations when execution capabilities are added.
 
-The existing application still targets Java 11. Java 21 is suitable for the
-current Gradle 8.8 wrapper and is the intended runtime for the future controller;
-the existing Gradle wrapper cannot run on Java 27.
+The CLI and shared plan format target Java 11 for compatibility. Build with
+JDK 25 and the Gradle 9.1.0 wrapper; the controller targets and requires Java 25.

@@ -1,7 +1,7 @@
 # Installing Java
 
-Stressar requires **Java 11 or later**. The latest Long-Term Support (LTS)
-release is recommended for production benchmark runs; as of 2025 that is **Java 21**.
+Building STRESSAR and running its controller require **JDK 25**. The benchmark
+CLI and shared plan format retain Java 11 bytecode compatibility.
 
 ---
 
@@ -23,17 +23,17 @@ release is recommended for production benchmark runs; as of 2025 that is **Java 
 # Refresh package index
 sudo apt-get update
 
-# Install the latest LTS JDK available in the default repository
-sudo apt-get install -y default-jdk
+# Install JDK 25 if available in your distribution
+sudo apt-get install -y openjdk-25-jdk
 
-# Or install a specific version (e.g. Java 21) via the official Adoptium PPA
+# Or install JDK 25 via the official Adoptium repository
 sudo apt-get install -y wget apt-transport-https gpg
 wget -qO - https://packages.adoptium.net/artifactory/api/gpg/key/public \
     | gpg --dearmor | sudo tee /etc/apt/trusted.gpg.d/adoptium.gpg > /dev/null
 echo "deb https://packages.adoptium.net/artifactory/deb $(. /etc/os-release; echo $VERSION_CODENAME) main" \
     | sudo tee /etc/apt/sources.list.d/adoptium.list
 sudo apt-get update
-sudo apt-get install -y temurin-21-jdk
+sudo apt-get install -y temurin-25-jdk
 ```
 
 ---
@@ -42,10 +42,9 @@ sudo apt-get install -y temurin-21-jdk
 
 ```bash
 # Fedora / CentOS Stream 9+
-sudo dnf install -y java-21-openjdk-devel
+sudo dnf install -y java-25-openjdk-devel
 
-# Older CentOS / RHEL 8
-sudo yum install -y java-11-openjdk-devel
+# If unavailable, install a JDK 25 distribution manually.
 ```
 
 ---
@@ -62,23 +61,23 @@ source "$HOME/.sdkman/bin/sdkman-init.sh"
 # List available Java versions
 sdk list java
 
-# Install Eclipse Temurin 21
-sdk install java 21.0.3-tem
-sdk default java 21.0.3-tem
+# Select a Java 25 Temurin identifier from the output, then run:
+# sdk install java YOUR_IDENTIFIER
+# sdk use java YOUR_IDENTIFIER
 ```
 
 **Option B — Homebrew:**
 
 ```bash
-brew install --cask temurin@21
+brew install --cask temurin@25
 ```
 
 ---
 
 ## Windows
 
-1. Download the Eclipse Temurin 21 installer from
-   <https://adoptium.net/temurin/releases/?version=21>.
+1. Download the Eclipse Temurin 25 installer from
+   <https://adoptium.net/temurin/releases/?version=25>.
 2. Run the `.msi` installer, selecting the option to set `JAVA_HOME` and add `java` to `PATH`.
 3. Open a new Command Prompt and verify the installation (see below).
 
@@ -86,18 +85,18 @@ brew install --cask temurin@21
 
 ## Manual installation (any OS)
 
-1. Download a JDK 21 tarball for your platform from
-   <https://adoptium.net/temurin/releases/?version=21>.
+1. Download a JDK 25 tarball for your platform from
+   <https://adoptium.net/temurin/releases/?version=25>.
 2. Extract the archive to a permanent location, e.g.:
 
    ```bash
-   sudo tar -xzf OpenJDK21*.tar.gz -C /usr/local/lib/jvm/
+   sudo tar -xzf OpenJDK25*.tar.gz -C /usr/local/lib/jvm/
    ```
 
 3. Set environment variables:
 
    ```bash
-   export JAVA_HOME=/usr/local/lib/jvm/jdk-21
+   export JAVA_HOME=/usr/local/lib/jvm/YOUR_EXTRACTED_JDK_DIRECTORY
    export PATH=$JAVA_HOME/bin:$PATH
    ```
 
@@ -109,18 +108,11 @@ brew install --cask temurin@21
 
 ```bash
 java -version
+./gradlew --version
 ```
 
-Expected output (exact version may differ):
-
-```
-openjdk version "21.0.3" 2024-04-16
-OpenJDK Runtime Environment Temurin-21.0.3+9 (build 21.0.3+9)
-OpenJDK 64-Bit Server VM Temurin-21.0.3+9 (build 21.0.3+9, mixed mode)
-```
-
-The version reported must be **11 or higher**. The benchmark tool will refuse to start on
-Java 8 or below.
+Both Java and the Gradle launcher JVM should report version 25. Set `JAVA_HOME`
+to the JDK 25 installation if Gradle uses another JVM.
 
 ```bash
 # Also confirm JAVA_HOME is set correctly

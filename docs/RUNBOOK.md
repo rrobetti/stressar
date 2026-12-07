@@ -21,8 +21,8 @@ Quick links to component installation documentation:
 
 | Component | Guide |
 |---|---|
-| Java 11+ (required) | [install/JAVA.md](install/JAVA.md) |
-| Gradle 7+ (included via wrapper) | [install/GRADLE.md](install/GRADLE.md) |
+| JDK 25 (required for build and controller) | [install/JAVA.md](install/JAVA.md) |
+| Gradle 9.1.0 (included via wrapper) | [install/GRADLE.md](install/GRADLE.md) |
 | PostgreSQL 12+ (required) | [install/POSTGRESQL.md](install/POSTGRESQL.md) |
 | pgBouncer (T3 / PGBOUNCER mode) | [install/PGBOUNCER.md](install/PGBOUNCER.md) |
 | HAProxy load balancer (T3 only) | [install/HAPROXY.md](install/HAPROXY.md) |
@@ -35,9 +35,9 @@ See also: [install/README.md](install/README.md) for a guided setup overview.
 ## Prerequisites
 
 ### Required Software
-- **[Java 11 or later](install/JAVA.md)** (verify with `java -version`) — see [install/JAVA.md](install/JAVA.md)
+- **[JDK 25](install/JAVA.md)** (verify with `java -version`) — see [install/JAVA.md](install/JAVA.md)
 - **[PostgreSQL 12+](install/POSTGRESQL.md)** (tested with PostgreSQL 14, 15, 16) — see [install/POSTGRESQL.md](install/POSTGRESQL.md)
-- **[Gradle 7+](install/GRADLE.md)** (included via `./gradlew`) — see [install/GRADLE.md](install/GRADLE.md)
+- **[Gradle 9.1.0](install/GRADLE.md)** (included via `./gradlew`) — see [install/GRADLE.md](install/GRADLE.md)
 - At least **4GB RAM** available for the benchmark tool
 - At least **8GB RAM** for PostgreSQL (adjust `shared_buffers` accordingly)
 
@@ -145,7 +145,7 @@ EOF
 
 ### Build the Tool
 
-> **Prerequisites:** [Java 11+](install/JAVA.md) and [Gradle 7+](install/GRADLE.md) must be installed.
+> **Prerequisite:** [JDK 25](install/JAVA.md) must be installed.
 > The `./gradlew` wrapper downloads Gradle automatically on first use.
 
 ```bash

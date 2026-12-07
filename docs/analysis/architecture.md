@@ -2,7 +2,7 @@
 
 ## Baseline
 
-STRESSAR is currently a single Gradle Java 11 application whose entry point is
+The original STRESSAR baseline was a Gradle Java 11 application whose entry point is
 `com.bench.cli.BenchmarkCLI`. Picocli commands load YAML benchmark configuration
 and run existing JDBC workloads using HikariCP, OJP or PgBouncer connection
 providers. The runner supports closed-loop and true open-loop generators.
@@ -103,7 +103,7 @@ validation around explicit schema versions and actionable errors.
 
 ## Implementation sequence
 
-1. Establish Java 21-compatible builds, controller security and persistence,
+1. Establish Java 25 controller builds, controller security and persistence,
    versioned portable definitions, machine inventory and a minimal usable UI.
 2. Introduce component metadata and topology validation, then safe Ansible
    preview and opt-in lifecycle operations.

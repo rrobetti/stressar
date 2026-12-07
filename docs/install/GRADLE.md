@@ -8,8 +8,8 @@ This guide explains how to install a standalone Gradle installation if you need 
 integration, CI environments that do not allow network access, or running Gradle commands outside
 the wrapper).
 
-The current stable release is **Gradle 8** (8.x). Gradle 7+ is the minimum version required by
-this project.
+The wrapper pins **Gradle 9.1.0**, which supports running on Java 25. Prefer the
+wrapper to a standalone installation so the build uses the tested version.
 
 ---
 
@@ -43,7 +43,7 @@ The wrapper downloads the exact Gradle version pinned in
 `gradle/wrapper/gradle-wrapper.properties` on first run and caches it under
 `~/.gradle/wrapper/dists/`.
 
-**Prerequisite:** Java 11+ must be installed (see [JAVA.md](JAVA.md)).
+**Prerequisite:** JDK 25 must be selected for the full build (see [JAVA.md](JAVA.md)).
 
 ---
 

@@ -7,13 +7,18 @@ and histogram-based results.
 
 ## Run the UI
 
-Install **Java 21**, then from the repository root:
+Install **JDK 25**, then from the repository root (the Gradle wrapper downloads
+Gradle 9.1.0 automatically):
 
 ```bash
 ./gradlew :controller:bootJar
 export STRESSAR_ADMIN_PASSWORD='replace-with-a-unique-password-of-at-least-12-characters'
 java -jar controller/build/libs/controller.jar
 ```
+
+Check `./gradlew --version` if Gradle selects a different JVM; set `JAVA_HOME`
+to your JDK 25 installation. Java 25 is also required to run the controller.
+The benchmark CLI retains Java 11 bytecode compatibility.
 
 Open **http://127.0.0.1:8080/** and sign in as `admin` using that password.
 The controller listens on loopback and stores its H2 database under

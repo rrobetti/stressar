@@ -1,9 +1,10 @@
 # Controller foundation
 
-The separate `controller` Gradle project uses Java 21 and Spring Boot 3.5.7
+The separate `controller` Gradle project targets Java 25 and uses Spring Boot 3.5.7
 with Spring-managed dependency versions, H2 file storage, Bootstrap 5.3.8,
 jQuery 3.7.1 and Apache ECharts 5.6.0. The existing benchmark CLI remains in the root project and
-continues targeting Java 11. Build both with Java 21:
+continues targeting Java 11. Build both with JDK 25 and the Gradle 9.1.0 wrapper;
+running the controller requires Java 25:
 
 ```sh
 ./gradlew build

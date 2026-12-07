@@ -3,7 +3,7 @@
 - [x] Inventory existing source, configuration, workload, metrics and Ansible areas.
 - [x] Record initial architectural boundaries and implementation sequence.
 - [x] Add a limited, versioned JSON/YAML plan validator and converter to the existing CLI.
-- [x] Add a loopback-only Java 21 Spring Boot controller with authentication and persistent basic machine definitions.
+- [x] Add a loopback-only Java 25 Spring Boot controller with authentication and persistent basic machine definitions.
 - [x] Add persistent basic plan definitions with shared JSON/YAML validation, import/export and a step editor.
 - [x] Bound the existing open-loop worker queue by default and report saturation, queued cancellations and worker delays.
 - [x] Add version-checked local open-loop rate updates that retain the running worker pool.
@@ -47,7 +47,7 @@
 - [ ] Implement provisioning providers, component schemas, supported versions and lifecycle operations.
 - [ ] Implement visual topology editing and compatibility validation, and expand portability for future environment configuration.
 - [ ] Complete detailed security, data model, API and execution design as each phase is implemented.
-- [ ] Phase 1: Java 21 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.
+- [ ] Phase 1: Java 25 controller, persistent metadata, authenticated API and UI, machine inventory, JSON/YAML portability.
 - [ ] Phase 2: component catalogue, environments, safe provisioning and lifecycle management.
 - [ ] Phase 3: durable execution, plan designer, templates, sweeps and history.
 - [ ] Phase 4: configurable workloads, dynamic distributed control and simultaneous runs.
